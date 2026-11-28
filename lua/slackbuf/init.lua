@@ -1,13 +1,13 @@
 local M = {}
 local catalog = require("slackbuf.catalog")
-local setup = require("slackbuf.setup")
+local spinner = require("slackbuf.spinner")
 local seq, login_id, picker_id = 0, nil, nil
 local picker_origin, login_origin
 local waiting_picker
 local picker_data, picker_cache
 local home_id, home_data
 local picker_keys = vim.api.nvim_create_namespace("slackbuf-picker-wait")
-local selected, workspace, candidate_id, logout_id
+local selected, workspace, logout_id
 local names
 
 local function next_id()
@@ -50,6 +50,9 @@ local function stop_waiting(request)
     return
   end
   waiting_picker = nil
+  if request.stop_spinner then
+    request.stop_spinner()
+  end
   vim.on_key(nil, picker_keys)
   if request.autocmd then
     pcall(vim.api.nvim_del_autocmd, request.autocmd)
@@ -90,7 +93,11 @@ local function wait_for_picker(id)
     end
   end, picker_keys)
   request.autocmd = vim.api.nvim_create_autocmd({ "BufLeave", "WinLeave", "InsertEnter" }, { callback = cancel })
-  vim.api.nvim_echo({ { "SlackBuf: loading conversations… (any key cancels)", "ModeMsg" } }, false, {})
+  request.stop_spinner = spinner.start(function()
+    return waiting_picker == request and picker_id == id
+  end, function(frame)
+    vim.api.nvim_echo({ { frame .. " SlackBuf: loading conversations… (any key cancels)", "ModeMsg" } }, false, {})
+  end)
   vim.defer_fn(function()
     if picker_id ~= id or waiting_picker ~= request then
       return
@@ -116,50 +123,91 @@ local function browsing_only()
   return false
 end
 
-local function begin_login(client, save, origin)
-  login_id = next_id()
-  login_origin = origin or view:capture_origin()
-  candidate_id = save and client or nil
-  if not send("login", { login_id, client or "" }) then
-    login_id, candidate_id, login_origin = nil, nil, nil
-  end
-end
-
-function M.login(origin)
-  if not browsing_only() then
+local function login_manual(origin, save)
+  if not browsing_only() or logout_id or login_id then
     return
   end
-  if logout_id then
-    tell("Wait for SlackBuf logout to finish")
+  -- Do not accept secrets as Ex command arguments.
+  local ok, token = pcall(vim.fn.inputsecret, "Slack browser token: ")
+  if not ok or token == "" then
     return
   end
-  if login_id then
-    tell("Login is already in progress")
+  local cookie_ok, cookie = pcall(vim.fn.inputsecret, "Slack browser session cookie: ")
+  if not cookie_ok or cookie == "" then
     return
   end
   origin = origin or view:capture_origin()
   clear_view()
-  local client, legacy = setup.load()
-  begin_login(client, legacy, origin)
+  login_id = next_id()
+  login_origin = origin
+  if not send("login_browser", { login_id, token, cookie, save == true }) then
+    login_id, login_origin = nil, nil
+  end
 end
 
-function M.setup()
-  if not browsing_only() then
+function M.workspace(manual, origin)
+  if manual then
+    login_manual(origin)
     return
   end
-  if logout_id then
-    tell("Wait for SlackBuf logout to finish")
-    return
-  end
-  if login_id then
-    tell("Login or setup is already in progress")
+  if not browsing_only() or logout_id or login_id then
     return
   end
   login_id = next_id()
-  login_origin = view:capture_origin()
-  if not send("setup", { login_id }) then
+  login_origin = origin or view:capture_origin()
+  if not send("browser_workspaces", { login_id }) then
     login_id, login_origin = nil, nil
   end
+end
+
+local function choose_browser_workspace(id, rows, desktop)
+  local choices = {}
+  for _, team in ipairs(rows) do
+    if type(team) == "table" and type(team.id) == "string" and team.id:match("^T[A-Z0-9]+$") then
+      local name = plain(team.name)
+      choices[#choices + 1] = { team = team.id, label = name ~= "" and name or team.id }
+    end
+  end
+  if not desktop then
+    if vim.fn.has("mac") == 1 then
+      choices[#choices + 1] = { label = "Discover signed-in Slack desktop workspaces", discover = true }
+    else
+      choices[#choices + 1] = { label = "Sign in for this session only", manual = true }
+    end
+  end
+  vim.ui.select(choices, {
+    prompt = "SlackBuf · Choose a workspace",
+    format_item = function(item)
+      return item.label
+    end,
+  }, function(choice)
+    if login_id ~= id then
+      return
+    end
+    local origin = login_origin
+    login_id, login_origin = nil, nil
+    if not choice then
+      return
+    end
+    if choice.discover then
+      login_id, login_origin = next_id(), origin
+      if not send("desktop_workspaces", { login_id }) then
+        login_id, login_origin = nil, nil
+      end
+    elseif choice.manual then
+      login_manual(origin)
+    elseif choice.team then
+      if not browsing_only() then
+        return
+      end
+      clear_view()
+      login_id, login_origin = next_id(), origin
+      local method = desktop and "login_desktop" or "login_profile"
+      if not send(method, { login_id, choice.team }) then
+        login_id, login_origin = nil, nil
+      end
+    end
+  end)
 end
 
 function M.start(toggle)
@@ -177,12 +225,7 @@ function M.start(toggle)
   if logout_id or login_id then
     return
   end
-  local client = setup.load()
-  login_id = next_id()
-  login_origin = view:capture_origin()
-  if not send("resume", { login_id, client or "" }) then
-    login_id, login_origin = nil, nil
-  end
+  M.workspace()
 end
 
 function M.cancel_home()
@@ -317,10 +360,10 @@ function M.logout()
   if logout_id then
     return
   end
-  login_id, candidate_id, login_origin = nil, nil, nil
+  login_id, login_origin = nil, nil
   clear_view()
   logout_id = next_id()
-  if not send("logout", { logout_id, setup.load() or "" }) then
+  if not send("logout", { logout_id }) then
     logout_id = nil
   end
 end
@@ -334,52 +377,21 @@ function M.event(id, kind, payload)
       tell("Local Slack session cleared")
     end
   elseif id == login_id then
-    if kind == "login_needed" then
-      local origin = login_origin
-      login_id, login_origin = nil, nil
-      M.login(origin)
-      return
-    elseif kind == "login_warning" then
-      tell(plain(payload), vim.log.levels.WARN)
-      return
-    end
-    if kind == "authorize" then
-      if type(payload) ~= "string" or not payload:match("^https://slack%.com/oauth/v2/authorize%?") then
-        tell("Rejected unexpected authorization URL", vim.log.levels.ERROR)
-        return
-      end
-      local proc, err = vim.ui.open(payload)
-      if not proc or err then
-        tell("Unable to open the Slack authorization page", vim.log.levels.ERROR)
-      end
-      return
-    end
-    if kind == "setup_required" and type(payload) == "string" then
+    if (kind == "browser_workspaces" or kind == "desktop_workspaces") and type(payload) == "table" then
       vim.schedule(function()
-        local function active()
-          return login_id == id
+        if login_id == id then
+          choose_browser_workspace(id, payload, kind == "desktop_workspaces")
         end
-        if not active() then
-          return
-        end
-        setup.prompt(payload, active, function(client)
-          local origin = login_origin
-          login_id, login_origin = nil, nil
-          if not client then
-            return
-          end
-          clear_view()
-          begin_login(client, true, origin)
-        end, tell)
       end)
       return
     end
-    local approved_id, origin = candidate_id, login_origin
-    login_id, candidate_id, login_origin = nil, nil, nil
+    if kind == "login_warning" then
+      tell(plain(payload), vim.log.levels.WARN)
+      return
+    end
+    local origin = login_origin
+    login_id, login_origin = nil, nil
     if kind == "logged_in" and type(payload) == "table" then
-      if approved_id and not setup.save(approved_id) then
-        tell("Signed in, but could not save the Slack app Client ID locally.", vim.log.levels.WARN)
-      end
       workspace = plain(payload.name)
       if workspace == "" then
         workspace = plain(payload.id)
@@ -400,16 +412,12 @@ function M.event(id, kind, payload)
     end
     if kind == "conversations_page" then
       catalog.merge(data, payload, false)
-      view:paint_home(catalog.rows(data), "Loading conversations…")
+      view:paint_home(catalog.rows(data), "Loading conversations…", true)
     elseif kind == "conversations" and type(payload.items) == "table" then
       catalog.merge(data, payload, true)
       picker_cache = payload
       home_id, home_data = nil, nil
-      local missing = type(payload.missing_scopes) == "table" and #payload.missing_scopes > 0
-      view:paint_home(
-        catalog.rows(data),
-        missing and "Channel scopes missing · :SlackBufLogin after adding them" or nil
-      )
+      view:paint_home(catalog.rows(data))
     end
   elseif id == picker_id then
     local data = picker_data
@@ -440,20 +448,9 @@ function M.event(id, kind, payload)
     catalog.merge(data, payload, true)
     picker_cache = payload
     local rows = catalog.rows(data)
-    local missing = type(payload.missing_scopes) == "table" and #payload.missing_scopes > 0
     if data.ui then
-      local title = #rows == 0 and "No Slack conversations found" or "Conversations"
-      if missing then
-        title = title .. " · channel scopes missing"
-      end
-      data.ui.update(rows, title)
+      data.ui.update(rows, #rows == 0 and "No Slack conversations found" or "Conversations")
       return
-    end
-    if missing then
-      tell(
-        "To see channels, add the channel User Token Scopes in Slack app settings and run :SlackBufLogin",
-        vim.log.levels.WARN
-      )
     end
     if #rows == 0 then
       clear_picker()

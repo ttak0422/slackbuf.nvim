@@ -14,7 +14,7 @@ import (
 	"github.com/ttak0422/slackbuf.nvim/core"
 )
 
-const keychainService = "io.github.ttak0422.slackbuf.oauth"
+const keychainService = "io.github.ttak0422.slackbuf.browser"
 
 type macVault struct {
 	security string
@@ -26,8 +26,8 @@ func defaultVault() credentialVault {
 }
 
 func (v macVault) withLock(ctx context.Context, id string, fn func(credentialEntry) error) error {
-	if !core.ValidClientID(id) {
-		return errors.New("invalid Slack app Client ID")
+	if !strings.HasPrefix(id, "browser-") || !profileID.MatchString(strings.TrimPrefix(id, "browser-")) {
+		return errors.New("invalid Slack workspace credential")
 	}
 	root := v.lockRoot
 	if root == "" {
@@ -44,7 +44,7 @@ func (v macVault) withLock(ctx context.Context, id string, fn func(credentialEnt
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return errors.New("cannot create the SlackBuf lock directory")
 	}
-	f, err := os.OpenFile(filepath.Join(root, "oauth-"+id+".lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
+	f, err := os.OpenFile(filepath.Join(root, id+".lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
 	if err != nil {
 		return errors.New("cannot open the SlackBuf session lock")
 	}
@@ -97,11 +97,11 @@ func (e macEntry) load(ctx context.Context) (core.Session, error) {
 	if err != nil {
 		return core.Session{}, errors.New("invalid SlackBuf Keychain entry")
 	}
-	return core.DecodeCredential(payload)
+	return core.DecodeBrowserCredential(payload)
 }
 
 func (e macEntry) save(ctx context.Context, s core.Session) error {
-	payload, err := s.EncodeCredential()
+	payload, err := s.EncodeBrowserCredential()
 	if err != nil || len(payload) > 16384 {
 		return errors.New("could not encode SlackBuf credentials")
 	}

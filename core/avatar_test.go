@@ -9,7 +9,6 @@ import (
 	"image/png"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -19,8 +18,8 @@ type avatarTransport func(*http.Request) (*http.Response, error)
 func (f avatarTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestAvatarFromSlackProfile(t *testing.T) {
-	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer xoxp-fixture" {
+	c := fixtureClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer xoxc-fixture" {
 			t.Error("profile request must be authorized")
 		}
 		switch r.URL.Path {
@@ -37,8 +36,7 @@ func TestAvatarFromSlackProfile(t *testing.T) {
 		default:
 			t.Errorf("unexpected path: %s", r.URL.Path)
 		}
-	}))
-	defer api.Close()
+	})
 
 	img := image.NewNRGBA(image.Rect(0, 0, 8, 8))
 	for x := range 8 {
@@ -51,8 +49,6 @@ func TestAvatarFromSlackProfile(t *testing.T) {
 	if err := png.Encode(&encoded, img); err != nil {
 		t.Fatal(err)
 	}
-	c := New()
-	c.base = api.URL
 	attempts := 0
 	c.images.Transport = avatarTransport(func(r *http.Request) (*http.Response, error) {
 		attempts++
@@ -71,7 +67,7 @@ func TestAvatarFromSlackProfile(t *testing.T) {
 		}
 	})
 	for _, id := range []AvatarAuthor{{User: "U1"}, {Bot: "B1"}} {
-		face, err := c.Avatar(context.Background(), Session{token: "xoxp-fixture"}, id)
+		face, err := c.Avatar(context.Background(), fixtureSession, id)
 		if err != nil || face[0] != "00005abf" || face[3] != "1e005aff" || face[15] != "1e3c5aff" {
 			t.Fatalf("avatar %v: %v, %v", id, face, err)
 		}

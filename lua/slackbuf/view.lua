@@ -1,11 +1,15 @@
+local attachments = require("slackbuf.attachments")
 local render = require("slackbuf.render")
 local avatar = require("slackbuf.avatar")
 local poll = require("slackbuf.poll")
+local spinner = require("slackbuf.spinner")
+local timestamp = require("slackbuf.timestamp")
 local api = vim.api
 local M = {}
 local View = {}
 View.__index = View
 local ns = api.nvim_create_namespace("slackbuf-render")
+local spinner_ns = api.nvim_create_namespace("slackbuf-spinner")
 local avatar_ns = api.nvim_create_namespace("slackbuf-avatars")
 
 function M.new(io)
@@ -106,6 +110,8 @@ function View:watch_buffer(buf)
 end
 
 function View:reset()
+  self:loading(false)
+  attachments.clear(self.draft)
   poll.clear(self)
   self.poll_timer, self.poll_next, self.poll_unfocused = nil, nil, nil
   self.avatar_request, self.avatar_marks, self.faces = nil, nil, {}
@@ -127,12 +133,15 @@ function View:busy()
     return true
   end
   if self.draft and not self:valid() then
+    attachments.clear(self.draft)
     self.draft = nil
   end
   return self:has_draft_text() or (self.draft and self.draft.uncertain) or false
 end
 
 function View:use_screen(screen)
+  self:loading(false)
+  attachments.clear(self.draft)
   poll.clear(self)
   self.screen, self.draft = screen, { lines = { "" } }
 end
@@ -141,11 +150,21 @@ function View:ensure_buffer()
   if not self:valid() then
     avatar.highlights()
     local buf = api.nvim_create_buf(false, true)
-    api.nvim_create_autocmd("ColorScheme", {
-      buffer = buf,
+    -- Highlight groups are global, even when a different buffer changes the theme.
+    local theme_hook = api.nvim_create_autocmd("ColorScheme", {
       callback = function()
         avatar.highlights()
         self:draw_avatars()
+      end,
+    })
+    api.nvim_create_autocmd("BufWipeout", {
+      buffer = buf,
+      once = true,
+      callback = function()
+        pcall(api.nvim_del_autocmd, theme_hook)
+        if self.buf == buf and not self.post_id then
+          attachments.clear(self.draft)
+        end
       end,
     })
     -- These local window options are remembered for this buffer only.
@@ -193,6 +212,11 @@ function View:ensure_buffer()
         self[action[1]](self)
       end, { buffer = buf, silent = true, desc = action[2] })
     end
+    if vim.fn.has("mac") == 1 then
+      vim.keymap.set("i", "<C-v>", function()
+        self:paste_attachment()
+      end, { buffer = buf, silent = true, desc = "Paste a Slack attachment" })
+    end
     self:watch_buffer(buf)
     self:watch_draft(buf)
     poll.watch(self, buf)
@@ -231,6 +255,35 @@ end
 
 local function divider(root)
   return root and "--- reply in the thread ---" or "--- new message ---"
+end
+
+-- Virtual text only: animation must not modify the draft buffer or its undo
+-- history, and must not trigger rendering or avatar requests.
+function View:loading(on, row)
+  if self.stop_spinner then
+    self.stop_spinner()
+    self.stop_spinner = nil
+  end
+  local buf, screen = self.buf, self.screen
+  if self:valid() then
+    api.nvim_buf_clear_namespace(buf, spinner_ns, 0, -1)
+  end
+  if not on or not self:valid() then
+    return
+  end
+  self.stop_spinner = spinner.start(function()
+    return self.buf == buf
+      and self.screen == screen
+      and api.nvim_buf_is_loaded(buf)
+      and (screen.home and screen.loading or self.read_id ~= nil)
+  end, function(frame)
+    api.nvim_buf_set_extmark(buf, spinner_ns, row, 0, {
+      id = 1,
+      virt_text = { { frame .. " ", "DiagnosticInfo" } },
+      virt_text_pos = "inline",
+      right_gravity = false,
+    })
+  end)
 end
 
 function View:paint()
@@ -337,6 +390,35 @@ function View:draw_avatars()
   end
 end
 
+-- Reply count and latest_reply come from the root, while the page cursor
+-- comes from the listing. Do not treat an empty cursor as completion if
+-- the listing still contradicts the root metadata.
+local function thread_progress(screen)
+  local seen, count, tail = {}, 0, nil
+  for _, item in ipairs(screen.messages) do
+    local ts = item.ts
+    if ts == screen.root then
+      local replies = tonumber(item.reply_count)
+      if replies then
+        screen.expected_replies = replies
+        screen.expected_latest = item.latest_reply
+      else
+        screen.expected_latest = item.latest_reply or screen.expected_latest
+      end
+    elseif timestamp.parts(ts) and not seen[ts] then
+      seen[ts] = true
+      count = count + 1
+      if not tail or timestamp.before(tail, ts) then
+        tail = ts
+      end
+    end
+  end
+  local latest = screen.expected_latest
+  local missing = (screen.expected_replies or 0) > count
+    or (timestamp.parts(latest) and (not tail or timestamp.before(tail, latest)))
+  return missing, tail
+end
+
 function View:request_avatars()
   if self.avatar_request or not self:shown_window() then
     return
@@ -396,10 +478,11 @@ function View:home_item()
   return self.screen and self.screen.home and self:visible() and self.items[api.nvim_win_get_cursor(0)[1]] or nil
 end
 
-function View:paint_home(rows, status)
+function View:paint_home(rows, status, loading)
   if not self:valid() or not self.screen or not self.screen.home then
     return
   end
+  self.screen.loading = loading == true
   local item = self:home_item()
   if item then
     self.home_anchor = item.id
@@ -423,6 +506,7 @@ function View:paint_home(rows, status)
   vim.bo[self.buf].modified = false
   vim.bo[self.buf].modifiable = false
   self.painting = false
+  self:loading(loading, 3)
   if self:visible() then
     api.nvim_win_set_cursor(0, { self.home_row, 0 })
   end
@@ -430,6 +514,7 @@ end
 
 function View:show_home(rows, status, workspace, preferred, selected)
   if not self.screen or not self.screen.home then
+    attachments.clear(self.draft)
     self.read_id, self.parent, self.conversation, self.draft, self.avatar_marks = nil, nil, nil, nil, nil
     poll.clear(self)
     self.screen, self.items = { home = true }, {}
@@ -439,7 +524,7 @@ function View:show_home(rows, status, workspace, preferred, selected)
   end
   self.workspace = workspace
   self:ensure_buffer()
-  self:paint_home(rows, status)
+  self:paint_home(rows, status, true)
   self:focus(preferred)
   if self:visible() then
     api.nvim_win_set_cursor(0, { self.home_row, 0 })
@@ -486,6 +571,7 @@ function View:request(append)
   end
   screen.status = screen.root and "Loading thread replies…" or "Loading…"
   self:paint()
+  self:loading(true, 2)
   local ok
   if screen.root then
     ok = self.io.send("thread", { id, self.conversation.id, screen.root, append and screen.cursor or "" })
@@ -495,6 +581,7 @@ function View:request(append)
   if not ok then
     self.read_id = nil
     screen.status = "SlackBuf is unavailable · R to retry"
+    self:loading(false)
     self:paint()
     return
   end
@@ -504,6 +591,7 @@ function View:request(append)
     end
     self.read_id = nil
     screen.status = "Slack did not respond · R to retry"
+    self:loading(false)
     self:paint()
   end, 30000)
 end
@@ -555,7 +643,12 @@ function View:thread()
   end
   self.read_id = nil
   self.parent = { screen = self.screen, pos = vim.fn.winsaveview() }
-  self:use_screen({ root = item.thread_ts or item.ts, messages = { item } })
+  self:use_screen({
+    root = item.thread_ts or item.ts,
+    messages = { item },
+    expected_replies = tonumber(item.reply_count),
+    expected_latest = item.latest_reply,
+  })
   self:refresh()
   api.nvim_win_set_cursor(0, { 1, 0 })
 end
@@ -668,6 +761,30 @@ function View:watch_draft(buf)
   })
 end
 
+function View:paste_attachment()
+  local draft = self.draft
+  if
+    self:visible()
+    and draft
+    and draft.prefix
+    and not draft.repairing
+    and not draft.uncertain
+    and not self.post_id
+    and api.nvim_win_get_cursor(0)[1] > #draft.prefix
+  then
+    local labels, err = attachments.paste(draft)
+    if err then
+      self.io.tell(err, vim.log.levels.WARN)
+      return
+    end
+    if labels then
+      api.nvim_put({ table.concat(labels, " ") }, "c", false, true)
+      return
+    end
+  end
+  api.nvim_feedkeys(vim.keycode("<C-v>"), "in", false)
+end
+
 function View:draft_hint()
   local draft = self.draft
   if draft.hint then
@@ -709,7 +826,7 @@ function View:close()
   if not self:visible() or not self:leave_draft() then
     return
   end
-  if self:busy() then
+  if self:busy() or (self.draft and self.draft.attachment_dir) then
     self:use_screen(self.screen)
     self:paint()
   end
@@ -723,6 +840,7 @@ function View:close()
   if self.screen and self.screen.home then
     self.io.leave_home()
   end
+  self:loading(false)
   self.read_id = nil
   local win = api.nvim_get_current_win()
   local origin = self.origin
@@ -749,14 +867,23 @@ function View:submit()
     self.io.tell("Message history is read-only. Edit below the divider before sending.", vim.log.levels.WARN)
     return
   end
-  local text = table.concat(draft.lines, "\n")
-  if vim.trim(text) == "" or vim.fn.strchars(text) > 4000 then
+  local text, files = attachments.collect(draft)
+  local count = #files
+  if count > attachments.limit then
+    self.io.tell("Attach up to 5 files per message", vim.log.levels.WARN)
+    return
+  end
+  if count > 0 and vim.trim(text) == "" then
+    text = ""
+  end
+  if (count == 0 and vim.trim(text) == "") or vim.fn.strchars(text) > 4000 then
     self.io.tell("Enter a message of 1–4000 characters", vim.log.levels.WARN)
     return
   end
   if send_confirmation_enabled() then
     local target = render.label(self.conversation) .. (self.screen.root and " as a thread reply?" or "?")
-    if vim.fn.confirm("Send to " .. target, "&Send\n&Cancel", 2) ~= 1 then
+    local prompt = count > 0 and ("Send %d attachment(s) to "):format(count) or "Send to "
+    if vim.fn.confirm(prompt .. target, "&Send\n&Cancel", 2) ~= 1 then
       return
     end
   end
@@ -766,7 +893,11 @@ function View:submit()
   draft.status, draft.sent_text = "Sending…", text
   vim.bo[self.buf].modifiable = false
   self:draft_hint()
-  if not self.io.send("post", { self.post_id, self.conversation.id, self.screen.root or "", text }) then
+  local args = { self.post_id, self.conversation.id, self.screen.root or "", text }
+  if count > 0 then
+    args[5] = files
+  end
+  if not self.io.send("post", args) then
     self.post_id, draft.status = nil, nil
     vim.bo[self.buf].modifiable = true
     self:draft_hint()
@@ -785,8 +916,9 @@ function View:event(id, kind, payload)
   if id == self.post_id then
     self.post_id = nil
     if not self:valid() then
+      attachments.clear(self.draft)
       self.draft = nil
-      if kind == "posted" then
+      if kind == "posted" or kind == "attachments_posted" then
         self.io.tell("Message sent")
       else
         self.io.tell(render.plain(payload), vim.log.levels.WARN)
@@ -796,9 +928,19 @@ function View:event(id, kind, payload)
     if not self.draft then
       return
     end
-    if kind == "posted" then
+    if kind == "attachments_posted" then
+      self.io.tell("Attachments sent")
+      local draft = self.draft
+      attachments.clear(draft)
+      draft.lines, draft.sent_text, draft.status = { "" }, nil, nil
+      self:refresh()
+      if self:visible() then
+        api.nvim_win_set_cursor(0, { #draft.prefix + 1, 0 })
+      end
+    elseif kind == "posted" then
       self.io.tell("Message sent")
       local draft = self.draft
+      attachments.clear(draft)
       self.screen.messages[#self.screen.messages + 1] = {
         user = type(payload) == "table" and payload.user or nil,
         username = "You",
@@ -821,6 +963,7 @@ function View:event(id, kind, payload)
     end
   elseif id == self.read_id then
     self.read_id = nil
+    self:loading(false)
     if not self:valid() or not self.screen then
       return
     end
@@ -854,13 +997,25 @@ function View:event(id, kind, payload)
         screen.poll_watermark = nil
       end
       screen.cursor = type(payload.cursor) == "string" and payload.cursor or ""
-      if screen.root and screen.cursor ~= "" then
-        if screen.thread_cursors[screen.cursor] then
-          screen.status = "Slack repeated a reply cursor · R to retry"
-        else
-          screen.thread_cursors[screen.cursor] = true
-          self:request(true)
-          return
+      if screen.root then
+        timestamp.sort_messages(screen.messages)
+        local missing, tail = thread_progress(screen)
+        if screen.cursor == "" and missing then
+          local next_cursor = "ts:" .. (tail or screen.root)
+          if screen.thread_cursors[next_cursor] then
+            screen.status = "Some replies are unavailable · R to retry"
+          else
+            screen.cursor = next_cursor
+          end
+        end
+        if screen.cursor ~= "" then
+          if screen.thread_cursors[screen.cursor] then
+            screen.status = "Slack repeated a reply cursor · R to retry"
+          else
+            screen.thread_cursors[screen.cursor] = true
+            self:request(true)
+            return
+          end
         end
       end
     else

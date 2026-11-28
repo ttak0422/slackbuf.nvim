@@ -59,12 +59,7 @@
                 ./core
               ];
             };
-            postPatch = ''
-              printf '\nreplace github.com/Shougo/goda.vim => %s\n' "${godaSrc}" >> go.mod
-            '';
-            # goda.vim is the only Go dependency and is pinned above.
-            vendorHash = null;
-            proxyVendor = true;
+            vendorHash = "sha256-0ev/E5RwB7WYy7dIBSwTWfLKK4lY4VB867+xnxz+VBg=";
             subPackages = [ "cmd/slackbuf" ];
             checkPhase = ''
               runHook preCheck
@@ -114,7 +109,7 @@
                   export HOME="$TMPDIR/home"
                   mkdir -p "$HOME"
                   cd ${self}
-                  for suite in catalog headless picker poll; do
+                  for suite in browser_session catalog headless picker poll; do
                     nvim --headless -u NONE -n -i NONE -l "tests/$suite.lua"
                   done
                   touch "$out"

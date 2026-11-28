@@ -1,3 +1,4 @@
+local spinner = require("slackbuf.spinner")
 local M = {}
 
 -- Telescope is optional; the caller keeps a vim.ui.select fallback.
@@ -10,12 +11,15 @@ function M.open(title, rows, label, done)
   local actions = require("telescope.actions")
   local state = require("telescope.actions.state")
   local conf = require("telescope.config").values
-  local live, prompt = true, nil
+  local live, prompt, stop_spinner = true, nil, nil
   local function finish(item)
     if not live then
       return
     end
     live = false
+    if stop_spinner then
+      stop_spinner()
+    end
     done(item)
   end
   local entries = {}
@@ -59,19 +63,47 @@ function M.open(title, rows, label, done)
           return
         end
         live = false
+        if stop_spinner then
+          stop_spinner()
+        end
         actions.close(buf)
         done(entry.value)
       end)
       return true
     end,
   })
+  local function title_for(status)
+    if stop_spinner then
+      stop_spinner()
+      stop_spinner = nil
+    end
+    picker.results_title = status
+    local function border_title(text)
+      if picker.results_border then
+        picker.results_border:change_title(text)
+      end
+    end
+    if status == "Loading conversations…" then
+      stop_spinner = spinner.start(function()
+        return live and prompt and vim.api.nvim_buf_is_loaded(prompt)
+      end, function(frame)
+        border_title(frame .. " " .. status)
+      end)
+    else
+      border_title(status)
+    end
+  end
   picker:find()
+  title_for("Loading conversations…")
   return {
     close = function()
       if not live then
         return
       end
       live = false
+      if stop_spinner then
+        stop_spinner()
+      end
       if prompt and vim.api.nvim_buf_is_valid(prompt) then
         actions.close(prompt)
       end
@@ -80,10 +112,7 @@ function M.open(title, rows, label, done)
       if not live or not prompt or not vim.api.nvim_buf_is_loaded(prompt) then
         return
       end
-      picker.results_title = status
-      if picker.results_border then
-        picker.results_border:change_title(status)
-      end
+      title_for(status)
       picker:refresh(finder(items), { reset_prompt = false })
     end,
   }

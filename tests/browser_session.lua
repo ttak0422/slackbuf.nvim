@@ -1,0 +1,80 @@
+vim.opt.rtp:prepend(vim.fn.getcwd())
+vim.cmd.runtime("plugin/slackbuf.lua")
+assert(vim.fn.exists(":SlackBufWorkspace") == 2)
+assert(vim.fn.exists(":SlackBufLogin") == 0 and vim.fn.exists(":SlackBufBrowserLogin") == 0)
+
+local calls, inputs, notices = {}, {}, {}
+vim.fn["slackbuf#notify"] = function(method, args)
+  calls[#calls + 1] = { method = method, args = args }
+  return 1
+end
+vim.fn.inputsecret = function()
+  assert(#inputs > 0, "unexpected secret prompt")
+  return table.remove(inputs, 1)
+end
+vim.notify = function(message)
+  notices[#notices + 1] = message
+end
+
+inputs = { "" }
+vim.cmd("SlackBufWorkspace!")
+assert(#calls == 0, "cancelled login sent a request")
+
+inputs = { "xoxc-fixture", "" }
+vim.cmd("SlackBufWorkspace!")
+assert(#calls == 0, "incomplete login sent a request")
+
+inputs = { "xoxc-fixture", "cookie-fixture" }
+vim.cmd("SlackBufWorkspace!")
+assert(#calls == 1 and calls[1].method == "login_browser")
+local args = calls[1].args
+assert(args[2] == "xoxc-fixture" and args[3] == "cookie-fixture")
+require("slackbuf").event(args[1], "logged_in", { id = "T123", name = "Fixture" })
+assert(calls[2] and calls[2].method == "conversations", "successful login did not open the workspace")
+assert(not table.concat(notices, "\n"):find("fixture", 1, true), "secret shown in notification")
+
+vim.cmd.SlackBufLogout()
+assert(calls[#calls].method == "logout")
+require("slackbuf").event(calls[#calls].args[1], "logged_out", "")
+calls = {}
+local real_has = vim.fn.has
+vim.fn.has = function(feature)
+  return feature == "mac" and 1 or real_has(feature)
+end
+local select_cb, rows
+vim.ui.select = function(choices, opts, cb)
+  assert(opts.prompt == "SlackBuf · Choose a workspace")
+  rows = choices
+  select_cb = function(idx)
+    cb(idx and choices[idx] or nil)
+  end
+end
+local function pick(kind, workspaces, index)
+  local pending = calls[#calls]
+  require("slackbuf").event(pending.args[1], kind, workspaces)
+  assert(vim.wait(1000, function()
+    return select_cb ~= nil
+  end))
+  local cb = select_cb
+  select_cb = nil
+  if index then
+    assert(rows[index], "expected choice is missing")
+  end
+  cb(index)
+end
+
+vim.cmd.SlackBuf()
+assert(calls[#calls].method == "browser_workspaces")
+pick("browser_workspaces", {}, nil)
+assert(#calls == 1, "cancelling started discovery")
+vim.cmd.SlackBuf()
+pick("browser_workspaces", {}, 1)
+assert(calls[#calls].method == "desktop_workspaces")
+assert(#calls[#calls].args == 1)
+pick("desktop_workspaces", {
+  { id = "T1", name = "Development" },
+  { id = "T2", name = "Personal" },
+}, 2)
+assert(calls[#calls].method == "login_desktop" and #calls[#calls].args == 2 and calls[#calls].args[2] == "T2")
+require("slackbuf").event(calls[#calls].args[1], "logged_in", { id = "T2", name = "Personal" })
+assert(calls[#calls].method == "conversations", "selected workspace did not open")

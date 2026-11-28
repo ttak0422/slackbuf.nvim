@@ -1,4 +1,5 @@
 local test_home = vim.fn.tempname()
+vim.fn.mkdir(test_home, "p")
 vim.env.XDG_CONFIG_HOME = vim.fs.joinpath(test_home, "config")
 vim.env.XDG_STATE_HOME = vim.fs.joinpath(test_home, "state")
 vim.api.nvim_create_autocmd("VimLeavePre", {
@@ -9,7 +10,6 @@ vim.api.nvim_create_autocmd("VimLeavePre", {
 })
 vim.opt.rtp:prepend(assert(vim.env.GODA_RTP))
 vim.opt.rtp:prepend(vim.env.SLACKBUF_TEST_RTP or vim.fn.getcwd())
-vim.env.SLACKBUF_CLIENT_ID = nil
 if vim.env.SLACKBUF_TEST_RTP then
   assert(vim.g.slackbuf_confirm_send == false, "dotfiles v3 must configure immediate send")
 end
@@ -60,59 +60,6 @@ vim.cmd.SlackBufSelect()
 assert(vim.wait(5000, function()
   return table.concat(notices, "\n"):find("login first", 1, true) ~= nil
 end))
-local setup_choice
-vim.ui.select = function(items, opts, callback)
-  assert(items[1] == "Create a Slack app from a manifest", vim.inspect(items))
-  assert(opts.prompt == "SlackBuf · Set up browser login")
-  setup_choice = callback
-end
-vim.cmd.SlackBufOpen()
-assert(
-  vim.wait(5000, function()
-    return setup_choice ~= nil
-  end),
-  vim.inspect(notices)
-)
-local original_has = vim.fn.has
-local manifest, opened, setup_input
-vim.fn.has = function(feature)
-  if feature == "clipboard" then
-    return 1
-  end
-  return original_has(feature)
-end
-vim.fn.setreg = function(reg, value)
-  assert(reg == "+")
-  manifest = vim.json.decode(value)
-  return 0
-end
-vim.ui.open = function(url)
-  assert(url == "https://api.slack.com/apps", "unexpected URL")
-  opened = true
-  return true
-end
-vim.ui.input = function(_, callback)
-  setup_input = callback
-end
-setup_choice("Create a Slack app from a manifest", 1)
-assert(opened and setup_input and manifest.oauth_config.pkce_enabled)
-assert(manifest.oauth_config.redirect_urls[1] == "http://localhost:9876/slack/callback")
-assert(vim.deep_equal(manifest.oauth_config.scopes.user, {
-  "im:history",
-  "im:read",
-  "users:read",
-  "chat:write",
-  "channels:read",
-  "channels:history",
-  "groups:read",
-  "groups:history",
-}))
-setup_input(nil)
-vim.fn.has = original_has
-vim.fn.setreg = nil
-vim.ui.open = function()
-  error("test must never open an external URL")
-end
 local calls, avatars = {}, {}
 vim.fn["slackbuf#notify"] = function(method, args)
   if method == "cancel_conversations" then
@@ -132,13 +79,6 @@ local function deliver(kind, payload)
   end
   vim.fn["slackbuf#event"](calls[#calls][2][1], kind, payload)
 end
-local posted_input
-vim.ui.input = function(_, callback)
-  posted_input = callback
-end
-vim.ui.select = function(_, _, callback)
-  callback("Use an existing Slack app", 2)
-end
 local original = vim.api.nvim_get_current_buf()
 vim.api.nvim_buf_set_name(original, vim.fs.joinpath(test_home, "original.lua"))
 vim.api.nvim_buf_set_lines(original, 0, -1, false, { "first", "original line", "third" })
@@ -146,15 +86,9 @@ vim.bo[original].modified = false
 vim.api.nvim_win_set_cursor(0, { 2, 3 })
 vim.wo.breakindent = false
 vim.wo.foldmethod, vim.wo.foldenable, vim.wo.foldcolumn = "indent", true, "1"
-vim.cmd.SlackBufSetup()
-assert(calls[#calls][1] == "setup")
-deliver("setup_required", "{}")
-assert(vim.wait(1000, function()
-  return posted_input ~= nil
-end))
-posted_input("123.456")
-assert(calls[#calls][1] == "login" and calls[#calls][2][2] == "123.456")
-assert(require("slackbuf.setup").load() == nil, "do not persist an unverified app ID")
+assert(vim.fn.exists(":SlackBufSetup") == 0)
+vim.cmd.SlackBufOpen()
+assert(calls[#calls][1] == "browser_workspaces" and #calls[#calls][2] == 1)
 local picker
 vim.ui.select = function(items, opts, callback)
   assert(#items == 4 and opts.prompt == "Workspace · Choose a conversation")
@@ -167,10 +101,6 @@ vim.ui.select = function(items, opts, callback)
 end
 deliver("logged_in", { id = "T123", name = "Workspace" })
 assert(calls[#calls][1] == "conversations")
-local config = vim.fs.joinpath(assert(vim.env.XDG_CONFIG_HOME), "slackbuf", "oauth.json")
-local legacy = vim.fs.joinpath(vim.fn.stdpath("state"), "slackbuf", "oauth.json")
-assert(vim.json.decode(vim.fn.readfile(config)[1]).client_id == "123.456")
-assert(vim.uv.fs_stat(legacy) == nil, "new IDs must not be saved in state")
 local items = {
   names = { U1 = "ドット", U2 = "Avery" },
   items = {
@@ -219,10 +149,25 @@ assert(same_editor_window(), "opening a DM must not create a window")
 local buf = vim.api.nvim_get_current_buf()
 assert(not vim.wo.foldenable and vim.wo.foldcolumn == "0" and vim.wo.foldmethod == "manual")
 assert(vim.bo[buf].buftype == "acwrite" and vim.bo[buf].modeline == false and vim.bo[buf].swapfile == false)
+local load_ns = vim.api.nvim_get_namespaces()["slackbuf-spinner"]
+local function load_frame()
+  local marks = vim.api.nvim_buf_get_extmarks(buf, load_ns, 0, -1, { details = true })
+  return marks[1] and marks[1][4].virt_text[1][1] or nil
+end
+local first_frame, change = assert(load_frame()), vim.api.nvim_buf_get_changedtick(buf)
+assert(
+  vim.wait(500, function()
+    return load_frame() and load_frame() ~= first_frame
+  end),
+  "loading spinner should animate"
+)
+assert(vim.api.nvim_buf_get_changedtick(buf) == change, "spinner must not edit the buffer")
+
 deliver(
   "history",
   { cursor = "older", messages = { { user = "U1", text = "こんにちは\n二行目", ts = "1.000001" } } }
 )
+assert(not load_frame(), "history completion must remove the spinner")
 local content = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
 assert(content:find("こんにちは\n     二行目", 1, true), content)
 local function use_map(lhs)
@@ -277,18 +222,23 @@ local root = { user = "U1", text = "root", ts = "1.000001" }
 local first = { user = "U1", text = "first reply", ts = "2.000001", thread_ts = root.ts }
 local second = { user = "U1", text = "second reply", ts = "3.000001", thread_ts = root.ts }
 local last = { user = "U1", text = "last reply", ts = "4.000001", thread_ts = root.ts }
-deliver("thread", { cursor = "more", messages = { root, first } })
+local listed_root = vim.tbl_extend("force", root, { reply_count = 3, latest_reply = last.ts })
+deliver("thread", { cursor = "", messages = { listed_root, first } })
 assert(vim.api.nvim_get_current_buf() == buf and same_editor_window())
-assert(calls[#calls][1] == "thread" and calls[#calls][2][4] == "more", "short pages must advance automatically")
+assert(
+  calls[#calls][1] == "thread" and calls[#calls][2][4] == "ts:" .. first.ts,
+  "a missing cursor must not hide replies known from the root"
+)
 assert(read_view():find("first reply", 1, true) and not read_view():find("n More replies", 1, true))
 assert_help_keys("-", "R", "q")
 vim.api.nvim_buf_set_lines(buf, -2, -1, false, { "下書き", "二行目" })
 vim.api.nvim_win_set_cursor(0, { vim.api.nvim_buf_line_count(buf), 3 })
-deliver("thread", { cursor = "third", messages = { root, first, second } })
+deliver("thread", { cursor = "third", messages = { root, last, first } })
 assert(calls[#calls][2][4] == "third")
 local before_end = #calls
-deliver("thread", { cursor = "", messages = { second, last } })
+deliver("thread", { cursor = "", messages = { last, second } })
 assert(#calls == before_end and not read_view():find("Loading thread replies", 1, true))
+assert(not load_frame(), "thread completion must remove the spinner")
 local all = read_view()
 local a, b, c = all:find("first reply", 1, true), all:find("second reply", 1, true), all:find("last reply", 1, true)
 assert(a and b and c and a < b and b < c and not all:find("first reply", a + 1, true))
@@ -570,6 +520,21 @@ assert(
   vim.api.nvim_buf_get_changedtick(buf) == tick and vim.deep_equal(vim.api.nvim_win_get_cursor(0), pos),
   "arriving avatars must not repaint the draft or move the cursor"
 )
+local theme_win = vim.api.nvim_get_current_win()
+vim.cmd.new()
+vim.cmd.colorscheme("default")
+vim.cmd.close()
+assert(vim.api.nvim_get_current_win() == theme_win)
+local photo_hl = vim.api.nvim_get_hl(0, { name = "SlackBufPhoto_ff0000_0000ff", link = false })
+assert(
+  photo_hl.fg == 0xff0000 and photo_hl.bg == 0x0000ff,
+  "avatar colors must survive a theme change in another buffer"
+)
+assert(avatar_count("^SlackBufPhoto_ff0000_0000ff") == 1)
+assert(
+  vim.api.nvim_buf_get_changedtick(buf) == tick and vim.deep_equal(vim.api.nvim_win_get_cursor(0), pos),
+  "theme changes must preserve the draft and cursor"
+)
 vim.api.nvim_buf_set_lines(buf, -2, -1, false, { "" })
 assert(
   colored_sender and pixel_rows == 2 and highlighted_link and highlighted_code,
@@ -587,7 +552,10 @@ for i, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
 end
 use_map("<CR>")
 assert(calls[#calls][1] == "thread" and calls[#calls][2][2] == "C456" and calls[#calls][2][3] == "5.000001")
-deliver("thread", { cursor = "", messages = { { user = "U1", text = "channel root", ts = "5.000001" } } })
+deliver(
+  "thread",
+  { cursor = "", messages = { { user = "U1", text = "channel root", ts = "5.000001", reply_count = 0 } } }
+)
 vim.cmd.normal({ bang = true, args = { "GiChannel reply &lt;" } })
 vim.fn.confirm = function(question, _, default)
   assert(question:find("#general", 1, true) and question:find("thread reply", 1, true) and default == 2)
@@ -598,6 +566,75 @@ assert(calls[#calls][1] == "post" and calls[#calls][2][2] == "C456" and calls[#c
 deliver("posted", { ts = "6.000001", user = "U2" })
 assert(avatar_count("^SlackBufPhoto") >= 2, "confirmed posts must use the sender avatar returned by Slack")
 assert(read_view():find("Channel reply &lt;", 1, true), "local drafts are already literal")
+if vim.fn.has("mac") == 1 then
+  local original_system = vim.system
+  local source = vim.fs.joinpath(test_home, "clipboard fixture.png")
+  vim.fn.writefile({ "original attachment bytes" }, source)
+  local clipboard = {}
+  vim.system = function(args)
+    assert(args[1] == "/usr/bin/osascript", "must not invoke real clipboard in this test")
+    return {
+      wait = function()
+        return { code = 0, stdout = vim.json.encode(clipboard) }
+      end,
+    }
+  end
+  local function paste(suffix)
+    vim.api.nvim_feedkeys("Gi" .. vim.keycode("<C-v>") .. suffix .. vim.keycode("<Esc>"), "xt", false)
+  end
+  paste("z")
+  assert(
+    vim.api.nvim_buf_get_lines(buf, -2, -1, false)[1] == "z",
+    "text-only clipboard must preserve native Ctrl-V: " .. vim.inspect(vim.api.nvim_buf_get_lines(buf, -2, -1, false))
+  )
+  vim.api.nvim_buf_set_lines(buf, -2, -1, false, { "" })
+  clipboard = { source }
+  local before_paste = #calls
+  paste("")
+  assert(#calls == before_paste, "pasting must not make a Slack request")
+  local function draft_line()
+    return vim.api.nvim_buf_get_lines(buf, -2, -1, false)[1]
+  end
+  local first = "[Attachment 1: clipboard fixture.png]"
+  assert(draft_line() == first, "the label must be editable buffer text")
+  vim.api.nvim_feedkeys("G0D", "xt", false)
+  assert(draft_line() == "", "native D must delete the attachment label")
+  vim.cmd.write()
+  assert(#calls == before_paste, "a deleted label must not send its attachment")
+  vim.api.nvim_feedkeys("u", "xt", false)
+  assert(draft_line() == first, "native Undo must restore the attachment label: " .. vim.inspect(draft_line()))
+  vim.api.nvim_feedkeys("GA " .. vim.keycode("<C-v>") .. " hello" .. vim.keycode("<Esc>"), "xt", false)
+  local second = "[Attachment 2: clipboard fixture.png]"
+  assert(draft_line() == first .. " " .. second .. " hello", vim.inspect(draft_line()))
+  vim.cmd.normal({ bang = true, args = { "G0" .. tostring(#first + 1) .. "x" } })
+  assert(draft_line() == second .. " hello", "first attachment should be removable independently")
+  vim.fn.writefile({ "changed after paste" }, source)
+  vim.fn.confirm = function(prompt)
+    assert(prompt:find("1 attachment", 1, true) and prompt:find("thread reply", 1, true))
+    return 1
+  end
+  vim.cmd.write()
+  local method, args = unpack(calls[#calls])
+  assert(method == "post" and args[2] == "C456" and args[3] == "5.000001" and args[4] == " hello")
+  assert(#args[5] == 1 and args[5][1].name == "clipboard fixture.png")
+  local staged = args[5][1].path
+  assert(vim.fn.readfile(staged)[1] == "original attachment bytes", "stage must be independent of original file")
+  deliver("post_error", "fixture upload failed")
+  assert(vim.uv.fs_stat(staged), "known upload failures must preserve files for explicit retry")
+  vim.cmd.write()
+  deliver("attachments_posted", {})
+  assert(not vim.uv.fs_stat(staged), "successful shares must clean up local staged files")
+  assert(calls[#calls][1] == "thread", "refresh after posting must keep the original thread")
+  deliver("thread", {
+    cursor = "",
+    messages = {
+      { user = "U1", text = "channel root", ts = "5.000001", reply_count = 0 },
+      { user = "U2", text = "", ts = "7.000001", files = { { name = "clipboard fixture.png" } } },
+    },
+  })
+  assert(read_view():find("[Attachment: clipboard fixture.png]", 1, true))
+  vim.system = original_system
+end
 use_map("-")
 assert(read_view():find("older channel", 1, true))
 use_map("-")
@@ -628,21 +665,7 @@ local after_logout = #calls
 picker()
 assert(#calls == after_logout and not vim.api.nvim_buf_is_valid(buf))
 vim.cmd.SlackBuf()
-assert(calls[#calls][1] == "resume" and calls[#calls][2][2] == "123.456", "resume the saved app")
+assert(calls[#calls][1] == "browser_workspaces" and #calls[#calls][2] == 1, "reopen the workspace picker")
 deliver("logged_in", { id = "T123", name = "Workspace" })
-assert(calls[#calls][1] == "conversations", "resumed login must load the home list")
-vim.cmd.SlackBufLogout()
-deliver("logged_out", "")
-assert(vim.fn.delete(config) == 0)
-vim.fn.mkdir(vim.fs.dirname(legacy), "p")
-vim.fn.writefile({ '{"client_id":"111.222"}' }, legacy)
-vim.cmd.SlackBuf()
-assert(calls[#calls][1] == "resume" and calls[#calls][2][2] == "111.222")
-deliver("login_needed", "")
-assert(calls[#calls][1] == "login" and calls[#calls][2][2] == "111.222")
-assert(vim.uv.fs_stat(config) == nil, "do not migrate before verification")
-deliver("logged_in", { id = "T123", name = "Workspace" })
-assert(vim.json.decode(vim.fn.readfile(config)[1]).client_id == "111.222")
-vim.fn.writefile({ '{"client_id":"333.444"}' }, legacy)
-assert(require("slackbuf.setup").load() == "111.222", "config takes precedence over state")
-print("SlackBuf setup, RPC, selector, and Neovim buffer checks passed (no external login)")
+assert(calls[#calls][1] == "conversations", "login must load the home list")
+print("SlackBuf RPC, selector, and Neovim buffer checks passed (no external login)")

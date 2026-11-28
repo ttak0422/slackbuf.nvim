@@ -1,24 +1,6 @@
+local ts = require("slackbuf.timestamp")
+local parts, before = ts.parts, ts.before
 local M = {}
-
--- Compare Slack timestamps without losing fractional precision to Lua doubles.
-local function parts(ts)
-  if type(ts) ~= "string" then
-    return
-  end
-  return ts:match("^(%d+)%.(%d%d%d%d%d%d)$")
-end
-
-local function before(a, b)
-  local sa, fa = parts(a)
-  local sb, fb = parts(b)
-  if #sa ~= #sb then
-    return #sa < #sb
-  end
-  if sa ~= sb then
-    return sa < sb
-  end
-  return fa < fb
-end
 
 local function interval()
   local seconds = vim.g.slackbuf_poll_interval
@@ -69,15 +51,7 @@ function M.apply(view)
     return
   end
   vim.list_extend(view.screen.messages, extra)
-  table.sort(view.screen.messages, function(a, b)
-    if not parts(a.ts) then
-      return parts(b.ts) ~= nil
-    end
-    if not parts(b.ts) then
-      return false
-    end
-    return before(a.ts, b.ts)
-  end)
+  ts.sort_messages(view.screen.messages)
   view:paint()
 end
 
