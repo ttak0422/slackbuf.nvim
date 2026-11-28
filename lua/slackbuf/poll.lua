@@ -1,7 +1,15 @@
 local ts = require("slackbuf.timestamp")
 local parts, before = ts.parts, ts.before
 local M = {}
-local reply_overlap = 10
+local metadata_overlap = 10
+
+local function same_reactions(a, b)
+  return vim.deep_equal(a.reactions or {}, b.reactions or {})
+end
+
+local function same_reply_meta(a, b)
+  return (a.reply_count or 0) == (b.reply_count or 0) and a.latest_reply == b.latest_reply
+end
 
 local function interval()
   local seconds = vim.g.slackbuf_poll_interval
@@ -47,13 +55,18 @@ function M.apply(view)
     local existing = seen[ts]
     if not existing then
       extra[#extra + 1] = item
-    elseif not view.screen.root then
-      -- A reply changes its parent's metadata, not the parent's timestamp.
-      -- Also handle Slack omitting reply_count after the last reply is deleted.
-      if (existing.reply_count or 0) ~= (item.reply_count or 0) then
+    else
+      if not same_reactions(existing, item) then
+        existing.reactions = item.reactions
         labels_changed = true
       end
-      existing.reply_count, existing.latest_reply = item.reply_count, item.latest_reply
+      -- A reply changes its parent's metadata, not the parent's timestamp.
+      if not view.screen.root then
+        if (existing.reply_count or 0) ~= (item.reply_count or 0) then
+          labels_changed = true
+        end
+        existing.reply_count, existing.latest_reply = item.reply_count, item.latest_reply
+      end
     end
   end
   if #extra > 0 then
@@ -100,28 +113,17 @@ function M.tick(view)
     return
   end
   view.poll_next = vim.uv.now() + interval()
-  local oldest = view.screen.poll_watermark or "0.000000"
-  if view.screen.root then
-    for _, item in ipairs(view.screen.messages) do
-      -- A locally confirmed send may be newer than an unseen incoming reply.
-      if not item.literal and parts(item.ts) and before(oldest, item.ts) then
+  -- Slack filters oldest strictly. Overlap the latest few acknowledged
+  -- messages so reactions and reply counts can change without a new row.
+  -- Ignore local echoes: advancing past one could skip unseen messages.
+  local oldest, count = "0.000000", 0
+  for i = #view.screen.messages, 1, -1 do
+    local item = view.screen.messages[i]
+    if not item.literal and parts(item.ts) then
+      count = count + 1
+      if count > metadata_overlap then
         oldest = item.ts
-      end
-    end
-  else
-    -- Slack filters oldest strictly. Start just before a small window of
-    -- recent parents, reusing the normal history poll rather than polling
-    -- each thread. Older messages stay readable and can be refreshed with R.
-    oldest = "0.000000"
-    local parents = 0
-    for i = #view.screen.messages, 1, -1 do
-      local item = view.screen.messages[i]
-      if not item.literal and parts(item.ts) then
-        parents = parents + 1
-        if parents > reply_overlap then
-          oldest = item.ts
-          break
-        end
+        break
       end
     end
   end
@@ -233,18 +235,16 @@ function M.event(view, id, kind, payload)
     return
   end
   view.poll_request = nil
-  if not view.screen.root then
-    -- Don't let an unchanged overlap occupy the pending slot and pause
-    -- polling just because the user happens to be editing a draft.
-    for _, existing in ipairs(view.screen.messages) do
-      local item = request.items[existing.ts]
-      if
-        item
-        and (item.reply_count or 0) == (existing.reply_count or 0)
-        and item.latest_reply == existing.latest_reply
-      then
-        request.items[existing.ts] = nil
-      end
+  -- Unchanged overlap must not occupy the pending slot while editing.
+  for _, existing in ipairs(view.screen.messages) do
+    local item = request.items[existing.ts]
+    if
+      item
+      and not existing.literal
+      and same_reactions(item, existing)
+      and (view.screen.root or same_reply_meta(item, existing))
+    then
+      request.items[existing.ts] = nil
     end
   end
   if next(request.items) then

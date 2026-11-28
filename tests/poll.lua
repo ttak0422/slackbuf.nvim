@@ -131,6 +131,26 @@ reply("history", { messages = history, cursor = "older" })
 view.poll_next = 0
 poll.tick(view)
 assert(calls[#calls][2][4] == "30.000012", "normal polling should overlap only the last ten parents")
+reply("delta", { messages = { { text = "parent 22", ts = "30.000022", reactions = { { name = "+1", count = 2 } } } } })
+assert(has("👍 2") and #view.screen.messages == 22, "existing messages must pick up newly added reactions")
+view.poll_next = 0
+poll.tick(view)
+reply("delta", { messages = { { text = "parent 22", ts = "30.000022" } } })
+assert(not has("👍"), "removing the final reaction should clear the label")
+
+view:use_screen({ root = "30.000022", messages = {} })
+view:request(false)
+reply("thread", { messages = { { ts = "30.000022", text = "thread root" }, { ts = "31.000001", text = "reply" } } })
+view.poll_next = 0
+poll.tick(view)
+assert(
+  calls[#calls][1] == "delta" and calls[#calls][2][3] == "30.000022" and calls[#calls][2][4] == "0.000000",
+  "thread polling must include recent existing replies"
+)
+reply("delta", { messages = { { ts = "31.000001", text = "reply", reactions = { { name = "custom", count = 1 } } } } })
+assert(has(":custom:") and #view.screen.messages == 2, "thread replies must also pick up in-place reactions")
+view.poll_next = 0
+poll.tick(view)
 local late = calls[#calls][2][1]
 view:close()
 view:event(late, "delta", { messages = { { text = "late", ts = "10.000003" } }, cursor = "" })
