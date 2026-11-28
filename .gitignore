@@ -1,0 +1,4 @@
+/bin/
+/.env
+/.env.*
+/.pre-commit-config.yaml

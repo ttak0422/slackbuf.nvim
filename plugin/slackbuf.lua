@@ -1,0 +1,28 @@
+if vim.g.loaded_slackbuf then
+  return
+end
+vim.g.loaded_slackbuf = true
+vim.api.nvim_create_user_command("SlackBufLogin", function()
+  require("slackbuf").login()
+end, {})
+vim.api.nvim_create_user_command("SlackBufOpen", function()
+  require("slackbuf").start()
+end, {})
+vim.api.nvim_create_user_command("SlackBufLogout", function()
+  require("slackbuf").logout()
+end, {})
+vim.api.nvim_create_user_command("SlackBufSelect", function()
+  require("slackbuf").select()
+end, {})
+vim.api.nvim_create_user_command("SlackBuf", function()
+  require("slackbuf").start(true)
+end, {})
+vim.api.nvim_create_user_command("SlackBufSetup", function()
+  require("slackbuf").setup()
+end, {})
+vim.api.nvim_create_user_command("SlackBufSend", function()
+  require("slackbuf").submit()
+end, {})
+vim.api.nvim_create_user_command("SlackBufMore", function()
+  require("slackbuf").more()
+end, {})
