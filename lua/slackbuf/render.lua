@@ -6,12 +6,10 @@ local entities = { lt = "<", gt = ">", amp = "&" }
 local emoji = {
   ["+1"] = " ",
   ["-1"] = " ",
-  heart = ":hearts: ",
   tada = "󱁖 ",
   white_check_mark = " ",
   fire = " ",
   rocket = " ",
-  eyes = ":eyes:",
 }
 emoji.thumbsup, emoji.thumbsdown = emoji["+1"], emoji["-1"]
 

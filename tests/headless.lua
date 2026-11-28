@@ -523,7 +523,7 @@ reaction_fixture.messages[1].reactions = {}
 for _, name in ipairs({ "heart", "tada", "white_check_mark", "fire", "rocket", "eyes", "thumbsup", "thumbsdown" }) do
   table.insert(reaction_fixture.messages[1].reactions, { name = name, count = 1 })
 end
-assert(reaction_header():find("  :hearts:   󱁖            :eyes:      ", 1, true))
+assert(reaction_header():find("  :heart:  󱁖            :eyes:      ", 1, true))
 
 assert(channel_layout:find("channel root <tag> & &lt; &quot; @ドット <@U1> next Example link", 1, true))
 assert(channel_layout:find(os.date("%Y-%m-%d", 5), 1, true))
