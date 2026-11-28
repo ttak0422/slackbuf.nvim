@@ -8,19 +8,17 @@ using the public Slack Web API.
 ## Requirements
 
 - Neovim 0.11+
-- [goda.vim v0.12.0](https://github.com/Shougo/goda.vim) on Neovim's runtime path.
-  SlackBuf uses it to communicate with its backend.
+- [goda.vim](https://github.com/Shougo/goda.vim) v0.12.0
 - The SlackBuf binary
-- Go 1.26+ if building the binary without Nix
 
 ## Install
 
 With Nix, add this flake's default package to your Neovim plugins. It
-includes both goda.vim and the SlackBuf binary.
+uses the packaged SlackBuf binary and declares goda.vim as a dependency.
 
-Without Nix, add SlackBuf and goda.vim to your runtime path, then run
-`go install ./cmd/slackbuf`. Put the binary on your PATH or set
-`vim.g.slackbuf_binary` to its path.
+Without Nix, install SlackBuf and goda.vim with your plugin manager.
+Put the SlackBuf binary on your PATH or set `vim.g.slackbuf_binary` to its path.
+To build the binary from source, run `go install ./cmd/slackbuf` with Go 1.26+.
 
 ## Use
 
