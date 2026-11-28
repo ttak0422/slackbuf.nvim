@@ -192,7 +192,7 @@ function View:ensure_buffer()
     vim.bo[buf].undolevels = -1
     vim.bo[buf].modeline = false
     local mappings = {
-      ["<CR>"] = { "thread", "Open Slack thread" },
+      ["<CR>"] = { "activate", "Open Slack conversation, thread or link" },
       ["-"] = { "back", "Back to conversation history" },
       R = { "refresh", "Refresh messages" },
       n = { "more", "Load older messages" },
@@ -607,6 +607,27 @@ function View:more()
   else
     self.io.tell("No more messages to load")
   end
+end
+
+function View:activate()
+  if not self:visible() or not self.screen then
+    return
+  end
+  if not self.screen.home then
+    local row, col = unpack(api.nvim_win_get_cursor(0))
+    local marks = api.nvim_buf_get_extmarks(self.buf, ns, { row - 1, 0 }, { row - 1, -1 }, { details = true })
+    for _, mark in ipairs(marks) do
+      local detail = mark[4]
+      if detail.url and mark[3] <= col and col < detail.end_col then
+        local _, err = vim.ui.open(detail.url)
+        if err then
+          self.io.tell("Could not open Slack link: " .. err, vim.log.levels.WARN)
+        end
+        return
+      end
+    end
+  end
+  self:thread()
 end
 
 function View:thread()

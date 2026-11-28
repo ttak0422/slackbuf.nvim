@@ -234,7 +234,7 @@ assert(
   "a missing cursor must not hide replies known from the root"
 )
 assert(read_view():find("first reply", 1, true) and not read_view():find("n More replies", 1, true))
-assert_help_keys("-", "R", "q")
+assert_help_keys("Enter", "-", "R", "q")
 vim.api.nvim_buf_set_lines(buf, -2, -1, false, { "下書き", "二行目" })
 vim.api.nvim_win_set_cursor(0, { vim.api.nvim_buf_line_count(buf), 3 })
 deliver("thread", { cursor = "third", messages = { root, last, first } })
@@ -556,6 +556,28 @@ assert(
   "message presentation marks missing"
 )
 assert(read_view():find("#general", 1, true))
+local original_open, opened = vim.ui.open, {}
+vim.ui.open = function(url)
+  opened[#opened + 1] = url
+  return {}
+end
+local function link_cursor(label)
+  for i, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
+    local first = line:find(label, 1, true)
+    if first then
+      vim.api.nvim_win_set_cursor(0, { i, first - 1 })
+      return
+    end
+  end
+  error("missing link label: " .. label)
+end
+local before_link = #calls
+link_cursor("Example link")
+use_map("<CR>")
+assert(
+  opened[1] == "https://example.com/a?a=1&b=2" and #calls == before_link,
+  "the label must open its decoded URL rather than its thread"
+)
 vim.cmd.SlackBufMore()
 assert(calls[#calls][2][2] == "C456" and calls[#calls][2][3] == "older-channel")
 deliver("history", { cursor = "", messages = { { user = "U1", text = "older channel", ts = "4.000001" } } })
@@ -569,8 +591,23 @@ use_map("<CR>")
 assert(calls[#calls][1] == "thread" and calls[#calls][2][2] == "C456" and calls[#calls][2][3] == "5.000001")
 deliver(
   "thread",
-  { cursor = "", messages = { { user = "U1", text = "channel root", ts = "5.000001", reply_count = 0 } } }
+  {
+    cursor = "",
+    messages = {
+      {
+        user = "U1",
+        text = "channel root <https://example.com/thread|日本語リンク>",
+        ts = "5.000001",
+        reply_count = 0,
+      },
+    },
+  }
 )
+before_link = #calls
+link_cursor("日本語リンク")
+use_map("<CR>")
+assert(opened[2] == "https://example.com/thread" and #calls == before_link, "links must also work inside threads")
+vim.ui.open = original_open
 vim.cmd.normal({ bang = true, args = { "GiChannel reply &lt;" } })
 vim.fn.confirm = function(question, _, default)
   assert(question:find("#general", 1, true) and question:find("thread reply", 1, true) and default == 2)
