@@ -611,4 +611,11 @@ function M.event(id, kind, payload)
   end
 end
 
+function M.setup(opts)
+  vim.validate("opts", opts, "table", true)
+  local reactions = opts and opts.reactions
+  vim.validate("reactions", reactions, "table", true)
+  render.set_reaction_overrides(reactions)
+end
+
 return M

@@ -3,16 +3,19 @@ local indent = "     "
 
 local system_names = { USLACK = "Slack", USLACKBOT = "Slackbot" }
 local entities = { lt = "<", gt = ">", amp = "&" }
-local emoji = {
-  thumbsup = "👍",
-  ["+1"] = "👍",
-  heart = "♥",
-  eyes = "👀",
-  tada = "🎉",
-  white_check_mark = "✓",
-  fire = "🔥",
-  rocket = "🚀",
-}
+local reaction_overrides = {}
+
+function M.set_reaction_overrides(overrides)
+  local checked = {}
+  for name, glyph in pairs(overrides or {}) do
+    assert(
+      type(name) == "string" and name ~= "" and type(glyph) == "string" and glyph ~= "",
+      "SlackBuf reaction overrides must map Slack names to non-empty strings"
+    )
+    checked[name] = M.plain(glyph)
+  end
+  reaction_overrides = checked
+end
 
 function M.plain(value)
   return (type(value) == "string" and value or ""):gsub("[%z\1-\31\127]", " ")
@@ -130,7 +133,9 @@ local function reactions(item)
   for _, reaction in ipairs(item.reactions) do
     local name = M.plain(reaction.name)
     if name ~= "" and type(reaction.count) == "number" and reaction.count > 0 then
-      chips[#chips + 1] = "[" .. (emoji[name] or ":" .. name .. ":") .. " " .. reaction.count .. "]"
+      local glyph = reaction_overrides[name] or ":" .. name .. ":"
+      local count = reaction.count > 1 and ((glyph:match("%s$") and "" or " ") .. reaction.count) or ""
+      chips[#chips + 1] = glyph .. count
     end
   end
   return chips
@@ -256,11 +261,17 @@ function M.rows(screen, conversation, workspace, names)
     local name, id = author(item, conversation, names)
     local name_end = #indent + #name
     local timestamp = time_at(item.ts, "%H:%M") or M.plain(item.ts)
-    add(indent .. name .. "  " .. timestamp, nil, item)
+    local chips = reactions(item)
+    local stamp_end = name_end + 2 + #timestamp
+    local reaction_text = #chips > 0 and ("  " .. table.concat(chips, "  ")) or ""
+    add(indent .. name .. "  " .. timestamp .. reaction_text, nil, item)
     pixels(1, item, id)
     color("SlackBufAuthor", #indent, name_end)
     if timestamp ~= "" then
-      color("SlackBufTime", name_end + 2, #lines[#lines])
+      color("SlackBufTime", name_end + 2, stamp_end)
+    end
+    if #chips > 0 then
+      color("Special", stamp_end + 2, #lines[#lines])
     end
     local fenced = false
     for line, part in ipairs(vim.split(item.text or "", "\n", { plain = true })) do
@@ -296,10 +307,6 @@ function M.rows(screen, conversation, workspace, names)
     if not screen.root and type(item.reply_count) == "number" and item.reply_count > 0 then
       local replies = item.reply_count == 1 and " reply" or " replies"
       add(indent .. "↳ " .. item.reply_count .. replies, "DiagnosticInfo", item)
-    end
-    local chips = reactions(item)
-    if #chips > 0 then
-      add(indent .. table.concat(chips, "  "), "Special", item)
     end
     if screen.root and index == 1 and #screen.messages > 1 then
       add(indent .. string.rep("─", 24), "Comment")

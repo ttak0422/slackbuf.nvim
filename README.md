@@ -40,6 +40,13 @@ To build the binary from source, run `go install ./cmd/slackbuf` with Go 1.26+.
   messages without rewriting an active draft. Set
   `vim.g.slackbuf_poll_interval = 0` to turn off automatic refresh.
 
+Reactions appear next to the message time as `:name:`, with counts shown
+only above one. Set a custom glyph by Slack reaction name:
+
+```lua
+require("slackbuf").setup({ reactions = { ["+1"] = "👍", team_stamp = "★" } })
+```
+
 ### Authentication
 
 `:SlackBufWorkspace` opens the workspace picker again. This unofficial
