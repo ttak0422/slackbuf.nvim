@@ -26,7 +26,8 @@ To build the binary from source, run `go install ./cmd/slackbuf` with Go 1.26+.
   signed-in Slack desktop workspaces**. Choose a workspace and allow the
   macOS Keychain prompt if shown. No Slack app registration or token entry is
   needed. The import reads the desktop session locally and keeps it in memory.
-- `:SlackBuf` toggles the conversation list. Use `Enter` to open a
+- `:SlackBuf` toggles SlackBuf in the current window. Run it in another
+  window to open an independent conversation or thread. Use `Enter` to open a
   conversation or thread, `-` to go back, and `:SlackBufSelect` to
   search conversations (optionally with Telescope).
 - Type below the message divider and use `:w` or `:SlackBufSend` to
