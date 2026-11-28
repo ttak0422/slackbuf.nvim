@@ -2,21 +2,16 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/ttak0422/slackbuf.nvim/core"
 )
 
-func TestKeychainCommandKeepsCredentialOffArgvAndRemovesIt(t *testing.T) {
+func TestLegacyKeychainReadAndRemove(t *testing.T) {
 	account, service := "browser-T123", keychainService
-	session, decodeErr := core.DecodeBrowserCredential([]byte(`{"workspace":{"id":"T123"},"access":"xoxc-fixture","cookie":"private-fixture"}`))
-	if decodeErr != nil {
-		t.Fatal(decodeErr)
-	}
 	t.Setenv("MOCK_ACCOUNT", account)
 	t.Setenv("MOCK_SERVICE", service)
 	dir := t.TempDir()
@@ -24,12 +19,6 @@ func TestKeychainCommandKeepsCredentialOffArgvAndRemovesIt(t *testing.T) {
 	security := filepath.Join(dir, "security")
 	script := `#!/bin/sh
 case "$1" in
-  -i)
-    [ "$#" -eq 1 ] || exit 2
-    IFS=' ' read -r operation flag serviceopt service accountopt account passwordopt payload || exit 3
-    [ "$operation $flag $serviceopt $service $accountopt $account $passwordopt" = "add-generic-password -U -s $MOCK_SERVICE -a $MOCK_ACCOUNT -w" ] || exit 4
-    umask 077
-    printf '%s\n' "$payload" >"$MOCK_KEYCHAIN" ;;
   find-generic-password)
     [ "$*" = "find-generic-password -s $MOCK_SERVICE -a $MOCK_ACCOUNT -w" ] || exit 2
     [ -f "$MOCK_KEYCHAIN" ] || exit 44
@@ -47,11 +36,8 @@ esac
 	v := macVault{security, dir}
 	ctx := context.Background()
 	err := v.withLock(ctx, account, func(e credentialEntry) error {
-		_, err := e.load(ctx)
-		if !errors.Is(err, errNoCredential) {
-			t.Fatalf("wanted no item, got %v", err)
-		}
-		if err := e.save(ctx, session); err != nil {
+		payload := base64.RawURLEncoding.EncodeToString([]byte(`{"workspace":{"id":"T123"},"access":"xoxc-fixture","cookie":"private-fixture"}`))
+		if err := os.WriteFile(os.Getenv("MOCK_KEYCHAIN"), []byte(payload), 0600); err != nil {
 			return err
 		}
 		got, err := e.load(ctx)

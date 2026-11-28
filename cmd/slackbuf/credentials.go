@@ -11,7 +11,6 @@ var errNoCredential = errors.New("no saved SlackBuf session")
 
 type credentialEntry interface {
 	load(context.Context) (core.Session, error)
-	save(context.Context, core.Session) error
 	remove(context.Context) error
 }
 

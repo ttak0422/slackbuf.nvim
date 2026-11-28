@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"time"
 
 	"github.com/Shougo/goda.vim/sdk"
@@ -48,21 +47,18 @@ func profileIDs(root string) ([]string, error) {
 	return ids, nil
 }
 
-func recordProfile(root, id string) error {
-	if !profileID.MatchString(id) {
+func removeProfileIndex(team string) error {
+	if !profileID.MatchString(team) {
 		return errors.New("invalid Slack workspace")
 	}
-	if err := os.MkdirAll(root, 0700); err != nil {
-		return errors.New("cannot create SlackBuf profiles directory")
-	}
-	f, err := os.OpenFile(filepath.Join(root, id), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if errors.Is(err, os.ErrExist) {
-		return nil
-	}
+	root, err := profileRoot()
 	if err != nil {
-		return errors.New("cannot record SlackBuf workspace")
+		return err
 	}
-	return f.Close()
+	if err := os.Remove(filepath.Join(root, team)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return errors.New("cannot remove SlackBuf profile index")
+	}
+	return nil
 }
 
 func (a *adapter) browserWorkspaces(_ context.Context, h sdk.Host, args []any) (any, error) {
@@ -89,29 +85,9 @@ func (a *adapter) browserWorkspaces(_ context.Context, h sdk.Host, args []any) (
 				return
 			}
 			for _, team := range ids {
-				var session core.Session
-				err := a.vault.withLock(ctx, profileAccount(team), func(entry credentialEntry) error {
-					var err error
-					session, err = entry.load(ctx)
-					return err
-				})
-				if err == nil && session.BrowserSession() && session.Workspace.ID == team {
-					rows = append(rows, session.Workspace)
-				} else if err != nil && !errors.Is(err, errNoCredential) {
-					notify("login_error", err.Error())
-					return
-				}
+				rows = append(rows, core.Workspace{ID: team})
 			}
 		}
-		slices.SortFunc(rows, func(a, b core.Workspace) int {
-			if a.Name < b.Name {
-				return -1
-			}
-			if a.Name > b.Name {
-				return 1
-			}
-			return 0
-		})
 		notify("browser_workspaces", rows)
 	}()
 	return nil, nil
@@ -131,6 +107,11 @@ func (a *adapter) loginProfile(_ context.Context, h sdk.Host, args []any) (any, 
 		if err := a.vault.withLock(ctx, profileAccount(team), func(entry credentialEntry) error {
 			var err error
 			stored, err = entry.load(ctx)
+			if errors.Is(err, errNoCredential) {
+				if cleanupErr := removeProfileIndex(team); cleanupErr != nil {
+					return cleanupErr
+				}
+			}
 			return err
 		}); err != nil {
 			return core.Session{}, false, err

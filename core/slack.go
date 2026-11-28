@@ -37,8 +37,9 @@ type Session struct {
 }
 
 type Workspace struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	UserID string `json:"user_id,omitempty"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
 }
 
 type Conversation struct {

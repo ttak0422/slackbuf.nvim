@@ -3,6 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -24,7 +27,7 @@ type adapter struct {
 }
 
 func (*adapter) Name() string       { return "slackbuf" }
-func (*adapter) ScriptVersion() int { return 15 }
+func (*adapter) ScriptVersion() int { return 16 }
 
 func (a *adapter) reset() string {
 	a.mu.Lock()
@@ -74,7 +77,12 @@ func (a *adapter) logout(_ context.Context, h sdk.Host, args []any) (any, error)
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		if a.vault != nil && account != "" {
-			if err := a.vault.withLock(ctx, account, func(entry credentialEntry) error { return entry.remove(ctx) }); err != nil {
+			if err := a.vault.withLock(ctx, account, func(entry credentialEntry) error {
+				if err := entry.remove(ctx); err != nil {
+					return err
+				}
+				return removeProfileIndex(strings.TrimPrefix(account, "browser-"))
+			}); err != nil {
 				_ = h.Notify(context.Background(), "slackbuf#event", id, "logout_error", err.Error())
 				return
 			}
@@ -87,31 +95,12 @@ func (a *adapter) logout(_ context.Context, h sdk.Host, args []any) (any, error)
 func (a *adapter) loginBrowser(_ context.Context, h sdk.Host, args []any) (any, error) {
 	var id int
 	var token, cookie string
-	var save bool
-	if err := sdk.DecodeArgs(args, &id, &token, &cookie, &save); err != nil {
+	if err := sdk.DecodeArgs(args, &id, &token, &cookie); err != nil {
 		return nil, errors.New("invalid browser login request")
 	}
 	return a.beginBrowserLogin(h, id, func(ctx context.Context) (core.Session, bool, error) {
 		session, err := a.client.LoginBrowser(ctx, token, cookie)
-		if err != nil || !save || a.vault == nil {
-			if err == nil && save && a.vault == nil {
-				_ = h.Notify(ctx, "slackbuf#event", id, "login_warning", "No credential vault is available; this session will not be saved.")
-			}
-			return session, false, err
-		}
-		root, saveErr := profileRoot()
-		if saveErr == nil {
-			saveErr = a.vault.withLock(ctx, profileAccount(session.Workspace.ID), func(entry credentialEntry) error {
-				if err := recordProfile(root, session.Workspace.ID); err != nil {
-					return err
-				}
-				return entry.save(ctx, session)
-			})
-		}
-		if saveErr != nil {
-			_ = h.Notify(ctx, "slackbuf#event", id, "login_warning", "Signed in, but could not save the browser session to Keychain.")
-		}
-		return session, saveErr == nil, nil
+		return session, false, err
 	})
 }
 
@@ -422,4 +411,12 @@ func (a *adapter) post(_ context.Context, h sdk.Host, args []any) (any, error) {
 	return nil, nil
 }
 
-func main() { host.Main(&adapter{client: core.New(), vault: defaultVault()}) }
+func main() {
+	// Mirror net/http's startup substring checks before accepting any session RPC.
+	debug := os.Getenv("GODEBUG")
+	if strings.Contains(debug, "http2debug=1") || strings.Contains(debug, "http2debug=2") {
+		fmt.Fprintln(os.Stderr, "slackbuf: disable GODEBUG HTTP/2 header tracing and restart Neovim")
+		os.Exit(1)
+	}
+	host.Main(&adapter{client: core.New(), vault: defaultVault()})
+}

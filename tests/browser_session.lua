@@ -28,8 +28,8 @@ inputs = { "xoxc-fixture", "cookie-fixture" }
 vim.cmd("SlackBufWorkspace!")
 assert(#calls == 1 and calls[1].method == "login_browser")
 local args = calls[1].args
-assert(args[2] == "xoxc-fixture" and args[3] == "cookie-fixture")
-require("slackbuf").event(args[1], "logged_in", { id = "T123", name = "Fixture" })
+assert(#args == 3 and args[2] == "xoxc-fixture" and args[3] == "cookie-fixture")
+require("slackbuf").event(args[1], "logged_in", { id = "T123", name = "Fixture", user_id = "U123" })
 assert(calls[2] and calls[2].method == "conversations", "successful login did not open the workspace")
 assert(not table.concat(notices, "\n"):find("fixture", 1, true), "secret shown in notification")
 
@@ -72,9 +72,12 @@ pick("browser_workspaces", {}, 1)
 assert(calls[#calls].method == "desktop_workspaces")
 assert(#calls[#calls].args == 1)
 pick("desktop_workspaces", {
-  { id = "T1", name = "Development" },
-  { id = "T2", name = "Personal" },
+  { id = "T2", name = "Personal", profile = "Slack Desktop" },
+  { id = "T2", name = "Personal", profile = "Mac App Store" },
 }, 2)
-assert(calls[#calls].method == "login_desktop" and #calls[#calls].args == 2 and calls[#calls].args[2] == "T2")
-require("slackbuf").event(calls[#calls].args[1], "logged_in", { id = "T2", name = "Personal" })
+local login = calls[#calls]
+assert(login.method == "login_desktop" and #login.args == 3)
+assert(login.args[2] == "T2" and login.args[3] == "Mac App Store")
+assert(rows[1].label == "Personal · Slack Desktop" and rows[2].label == "Personal · Mac App Store")
+require("slackbuf").event(calls[#calls].args[1], "logged_in", { id = "T2", name = "Personal", user_id = "U123" })
 assert(calls[#calls].method == "conversations", "selected workspace did not open")

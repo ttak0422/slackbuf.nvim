@@ -47,6 +47,13 @@ Never put browser credentials in configuration or chat. For memory-only entry, r
 `:SlackBufWorkspace!`. The previous Slack app login is no longer supported;
 choose a workspace again after updating.
 
+On macOS the desktop picker shows the installation for each workspace. After
+connecting, the workspace title includes the user ID verified by Slack.
+Previously saved browser sessions appear by workspace ID. Selecting one reads
+its Keychain entry; logging out of that session removes the entry.
+SlackBuf exits at startup when Go HTTP/2 header tracing is enabled. Disable
+the HTTP/2 debug setting in `GODEBUG` and restart Neovim to connect.
+
 ## Develop
 
 See [the architecture decision records](docs/adr) for design rationale.

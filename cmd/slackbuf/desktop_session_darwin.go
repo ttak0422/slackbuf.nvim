@@ -36,57 +36,43 @@ type desktopWorkspace struct {
 
 var desktopToken = regexp.MustCompile(`^xoxc-[A-Za-z0-9-]+$`)
 
+type desktopRoot struct{ profile, path string }
+
 // Import only the two official Slack desktop locations, never a general browser
 // profile or an arbitrary path supplied over RPC.
-func officialDesktopRoots() ([]string, error) {
+func officialDesktopRoots() ([]desktopRoot, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, errors.New("cannot locate the Slack desktop profile")
 	}
-	return []string{
-		filepath.Join(home, "Library", "Application Support", "Slack"),
-		filepath.Join(home, "Library", "Containers", "com.tinyspeck.slackmacgap", "Data", "Library", "Application Support", "Slack"),
+	return []desktopRoot{
+		{"Slack Desktop", filepath.Join(home, "Library", "Application Support", "Slack")},
+		{"Mac App Store", filepath.Join(home, "Library", "Containers", "com.tinyspeck.slackmacgap", "Data", "Library", "Application Support", "Slack")},
 	}, nil
 }
 
-func desktopCandidates(ctx context.Context) ([]core.Workspace, error) {
-	candidates, err := desktopWorkspaces(ctx)
-	if err != nil {
-		return nil, err
-	}
-	rows := make([]core.Workspace, 0, len(candidates))
-	for _, row := range candidates {
-		rows = append(rows, row.Workspace)
-	}
-	return rows, nil
-}
-
-func desktopWorkspaces(ctx context.Context) ([]desktopWorkspace, error) {
+func desktopCandidates(ctx context.Context) ([]desktopChoice, error) {
 	roots, err := officialDesktopRoots()
 	if err != nil {
 		return nil, err
 	}
-	seen := map[string]bool{}
-	var rows []desktopWorkspace
+	var rows []desktopChoice
 	for _, root := range roots {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		found, err := scanDesktop(ctx, root)
+		found, err := scanDesktop(ctx, root.path)
 		if err != nil {
 			continue
 		}
-		for _, item := range found {
-			if !seen[item.ID] {
-				seen[item.ID] = true
-				rows = append(rows, item)
-			}
+		for _, row := range found {
+			rows = append(rows, desktopChoice{Workspace: row.Workspace, Profile: root.profile})
 		}
 	}
 	if len(rows) == 0 {
 		return nil, errors.New("no signed-in workspaces found; open the workspace in Slack desktop and retry")
 	}
-	slices.SortFunc(rows, func(a, b desktopWorkspace) int {
+	slices.SortStableFunc(rows, func(a, b desktopChoice) int {
 		if n := strings.Compare(a.Name, b.Name); n != 0 {
 			return n
 		}
@@ -176,7 +162,7 @@ func scanDesktop(ctx context.Context, root string) ([]desktopWorkspace, error) {
 	defer db.Close()
 	it := db.NewIterator(nil, nil)
 	defer it.Release()
-	seen := map[string]bool{}
+	seen := map[string]string{}
 	var rows []desktopWorkspace
 	for it.Next() {
 		if err := ctx.Err(); err != nil {
@@ -193,8 +179,10 @@ func scanDesktop(ctx context.Context, root string) ([]desktopWorkspace, error) {
 			continue
 		}
 		for _, row := range parseDesktopConfig(root, it.Value()) {
-			if !seen[row.ID] {
-				seen[row.ID] = true
+			if token, ok := seen[row.ID]; ok && token != row.token {
+				return nil, errors.New("ambiguous Slack desktop account; reopen the workspace in Slack desktop")
+			} else if !ok {
+				seen[row.ID] = row.token
 				rows = append(rows, row)
 			}
 		}
@@ -258,8 +246,22 @@ func parseDesktopConfig(root string, v []byte) []desktopWorkspace {
 	return rows
 }
 
-func desktopConnect(ctx context.Context, client *core.Client, team string) (core.Session, error) {
-	rows, err := desktopWorkspaces(ctx)
+func desktopConnect(ctx context.Context, client *core.Client, team, profile string) (core.Session, error) {
+	roots, err := officialDesktopRoots()
+	if err != nil {
+		return core.Session{}, err
+	}
+	var path string
+	for _, root := range roots {
+		if root.profile == profile {
+			path = root.path
+			break
+		}
+	}
+	if path == "" {
+		return core.Session{}, errors.New("invalid Slack desktop profile")
+	}
+	rows, err := scanDesktop(ctx, path)
 	if err != nil {
 		return core.Session{}, err
 	}

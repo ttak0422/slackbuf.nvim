@@ -34,5 +34,6 @@ func (c *Client) VerifyBrowser(ctx context.Context, s Session) (Session, error) 
 		return Session{}, errors.New("Slack did not verify a browser user and workspace")
 	}
 	s.Workspace = out.Team
+	s.Workspace.UserID = out.AuthUser
 	return s, nil
 }
