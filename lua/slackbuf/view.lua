@@ -287,6 +287,16 @@ function View:loading(on, row)
 end
 
 function View:paint()
+  -- Preserve the cursor anchor in a background SlackBuf window without
+  -- transferring focus from the editor window that is receiving input.
+  if not self:visible() then
+    local win = self:shown_window()
+    if win then
+      return api.nvim_win_call(win, function()
+        self:paint()
+      end)
+    end
+  end
   if not self:valid() or not self.screen or not self.conversation or not self.draft then
     return
   end
@@ -450,6 +460,16 @@ function View:home_item()
 end
 
 function View:paint_home(rows, status, loading)
+  -- Preserve the cursor anchor in a background SlackBuf window without
+  -- transferring focus from the editor window that is receiving input.
+  if not self:visible() then
+    local win = self:shown_window()
+    if win then
+      return api.nvim_win_call(win, function()
+        self:paint_home(rows, status, loading)
+      end)
+    end
+  end
   if not self:valid() or not self.screen or not self.screen.home then
     return
   end
@@ -777,17 +797,6 @@ function View:leave_draft()
   if self:busy() and vim.fn.confirm("Discard this Slack draft?", "&Discard\n&Keep editing", 2) ~= 1 then
     return false
   end
-  return true
-end
-
-function View:close_if_shown()
-  local win = self:shown_window()
-  if not win then
-    return false
-  end
-  api.nvim_win_call(win, function()
-    self:close()
-  end)
   return true
 end
 

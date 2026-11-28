@@ -14,6 +14,8 @@ import (
 	"github.com/ttak0422/slackbuf.nvim/core"
 )
 
+type listRequest struct{ cancel context.CancelFunc }
+
 type adapter struct {
 	client     *core.Client
 	vault      credentialVault
@@ -22,8 +24,7 @@ type adapter struct {
 	session    core.Session
 	generation uint64
 	stopLogin  context.CancelFunc
-	listID     int
-	stopList   context.CancelFunc
+	lists      map[int]*listRequest
 }
 
 func (*adapter) Name() string       { return "slackbuf" }
@@ -38,10 +39,10 @@ func (a *adapter) reset() string {
 		a.stopLogin()
 		a.stopLogin = nil
 	}
-	if a.stopList != nil {
-		a.stopList()
-		a.listID, a.stopList = 0, nil
+	for _, request := range a.lists {
+		request.cancel()
 	}
+	clear(a.lists)
 	a.session, a.account = core.Session{}, ""
 	return account
 }
@@ -112,10 +113,10 @@ func (a *adapter) beginBrowserLogin(h sdk.Host, id int, connect func(context.Con
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), browserLoginTimeout)
 	a.stopLogin = cancel
-	if a.stopList != nil {
-		a.stopList()
-		a.listID, a.stopList = 0, nil
+	for _, request := range a.lists {
+		request.cancel()
 	}
+	clear(a.lists)
 	a.session, a.account = core.Session{}, ""
 	a.generation++
 	generation := a.generation
@@ -199,9 +200,9 @@ func (a *adapter) cancelConversations(_ context.Context, _ sdk.Host, args []any)
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.listID == id && a.stopList != nil {
-		a.stopList()
-		a.listID, a.stopList = 0, nil
+	if request := a.lists[id]; request != nil {
+		request.cancel()
+		delete(a.lists, id)
 	}
 	return nil, nil
 }
@@ -213,25 +214,31 @@ func (a *adapter) conversations(_ context.Context, h sdk.Host, args []any) (any,
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	a.mu.Lock()
-	if a.stopList != nil {
-		a.stopList()
+	if a.lists == nil {
+		a.lists = make(map[int]*listRequest)
+	}
+	if a.lists[id] != nil {
+		a.mu.Unlock()
+		cancel()
+		return nil, errors.New("duplicate Slack conversation request ID")
 	}
 	generation := a.generation
-	a.listID, a.stopList = id, cancel
+	request := &listRequest{cancel: cancel}
+	a.lists[id] = request
 	a.mu.Unlock()
 	go func() {
 		defer cancel()
 		defer func() {
 			a.mu.Lock()
 			defer a.mu.Unlock()
-			if a.listID == id {
-				a.listID, a.stopList = 0, nil
+			if a.lists[id] == request {
+				delete(a.lists, id)
 			}
 		}()
 		active := func() bool {
 			a.mu.Lock()
 			defer a.mu.Unlock()
-			return generation == a.generation && a.listID == id
+			return generation == a.generation && a.lists[id] == request
 		}
 		session, err := a.resolveSession(generation)
 		var list core.ConversationList
