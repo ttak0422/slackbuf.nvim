@@ -140,8 +140,8 @@ function M.help(screen)
   local actions = {}
   if screen.home then
     actions[#actions + 1] = { "Enter", "Open" }
-  elseif not screen.root then
-    actions[#actions + 1] = { "Enter", "Thread" }
+  else
+    actions[#actions + 1] = { "Enter", screen.root and "Link" or "Thread / Link" }
   end
   if not screen.home then
     actions[#actions + 1] = { "-", "Back" }

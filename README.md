@@ -28,8 +28,8 @@ To build the binary from source, run `go install ./cmd/slackbuf` with Go 1.26+.
   needed. The import reads the desktop session locally and keeps it in memory.
 - `:SlackBuf` toggles SlackBuf in the current window. Run it in another
   window to open an independent conversation or thread. Use `Enter` to open a
-  conversation or thread, `-` to go back, and `:SlackBufSelect` to
-  search conversations (optionally with Telescope).
+  conversation, thread, or link under the cursor. Use `-` to go back and
+  `:SlackBufSelect` to search conversations (optionally with Telescope).
 - Type below the message divider and use `:w` or `:SlackBufSend` to
   send. To opt out of the prompt, set `vim.g.slackbuf_confirm_send = false`.
   Bulk saves do not send drafts with confirmation off.
