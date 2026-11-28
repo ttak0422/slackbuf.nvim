@@ -3,7 +3,7 @@ local render = require("slackbuf.render")
 local avatar = require("slackbuf.avatar")
 local poll = require("slackbuf.poll")
 local spinner = require("slackbuf.spinner")
-local timestamp = require("slackbuf.timestamp")
+local pages = require("slackbuf.message_pages")
 local api = vim.api
 local M = {}
 local View = {}
@@ -390,35 +390,6 @@ function View:draw_avatars()
   end
 end
 
--- Reply count and latest_reply come from the root, while the page cursor
--- comes from the listing. Do not treat an empty cursor as completion if
--- the listing still contradicts the root metadata.
-local function thread_progress(screen)
-  local seen, count, tail = {}, 0, nil
-  for _, item in ipairs(screen.messages) do
-    local ts = item.ts
-    if ts == screen.root then
-      local replies = tonumber(item.reply_count)
-      if replies then
-        screen.expected_replies = replies
-        screen.expected_latest = item.latest_reply
-      else
-        screen.expected_latest = item.latest_reply or screen.expected_latest
-      end
-    elseif timestamp.parts(ts) and not seen[ts] then
-      seen[ts] = true
-      count = count + 1
-      if not tail or timestamp.before(tail, ts) then
-        tail = ts
-      end
-    end
-  end
-  local latest = screen.expected_latest
-  local missing = (screen.expected_replies or 0) > count
-    or (timestamp.parts(latest) and (not tail or timestamp.before(tail, latest)))
-  return missing, tail
-end
-
 function View:request_avatars()
   if self.avatar_request or not self:shown_window() then
     return
@@ -566,9 +537,7 @@ function View:request(append)
   local screen = self.screen
   local id = self.io.next()
   self.read_id, self.read_append = id, append
-  if screen.root and not append then
-    screen.thread_cursors = {}
-  end
+  pages.begin(screen, append)
   screen.status = screen.root and "Loading thread replies…" or "Loading…"
   self:paint()
   self:loading(true, 2)
@@ -970,53 +939,9 @@ function View:event(id, kind, payload)
     local screen = self.screen
     screen.status = nil
     if (kind == "history" or kind == "thread") and type(payload) == "table" then
-      local messages = type(payload.messages) == "table" and payload.messages or {}
-      if kind == "history" then
-        messages = vim.fn.reverse(messages)
-      end
-      if self.read_append then
-        local seen, extra = {}, {}
-        for _, item in ipairs(screen.messages) do
-          if item.ts then
-            seen[item.ts] = true
-          end
-        end
-        for _, item in ipairs(messages) do
-          if item.ts and not seen[item.ts] then
-            extra[#extra + 1] = item
-            seen[item.ts] = true
-          end
-        end
-        if kind == "history" then
-          screen.messages = vim.list_extend(extra, screen.messages)
-        else
-          vim.list_extend(screen.messages, extra)
-        end
-      else
-        screen.messages = messages
-        screen.poll_watermark = nil
-      end
-      screen.cursor = type(payload.cursor) == "string" and payload.cursor or ""
-      if screen.root then
-        timestamp.sort_messages(screen.messages)
-        local missing, tail = thread_progress(screen)
-        if screen.cursor == "" and missing then
-          local next_cursor = "ts:" .. (tail or screen.root)
-          if screen.thread_cursors[next_cursor] then
-            screen.status = "Some replies are unavailable · R to retry"
-          else
-            screen.cursor = next_cursor
-          end
-        end
-        if screen.cursor ~= "" then
-          if screen.thread_cursors[screen.cursor] then
-            screen.status = "Slack repeated a reply cursor · R to retry"
-          else
-            screen.thread_cursors[screen.cursor] = true
-            self:request(true)
-            return
-          end
-        end
+      if pages.accept(screen, kind, payload, self.read_append) then
+        self:request(true)
+        return
       end
     else
       screen.status = render.plain(payload)
