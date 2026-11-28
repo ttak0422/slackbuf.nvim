@@ -132,11 +132,11 @@ view.poll_next = 0
 poll.tick(view)
 assert(calls[#calls][2][4] == "30.000012", "normal polling should overlap only the last ten parents")
 reply("delta", { messages = { { text = "parent 22", ts = "30.000022", reactions = { { name = "+1", count = 2 } } } } })
-assert(has(" 2") and #view.screen.messages == 22, "existing messages must pick up newly added reactions")
+assert(has(":+1: 2") and #view.screen.messages == 22, "existing messages must pick up newly added reactions")
 view.poll_next = 0
 poll.tick(view)
 reply("delta", { messages = { { text = "parent 22", ts = "30.000022" } } })
-assert(not has(""), "removing the final reaction should clear the label")
+assert(not has(":+1:"), "removing the final reaction should clear the label")
 
 view:use_screen({ root = "30.000022", messages = {} })
 view:request(false)

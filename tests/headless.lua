@@ -488,7 +488,7 @@ deliver("history", {
 })
 local channel_layout = read_view()
 assert(channel_layout:find("     Avery  ", 1, true) and channel_layout:find("↳ 1 reply", 1, true))
-assert(channel_layout:find("Avery  " .. os.date("%H:%M", 5) .. "   2  :custom:", 1, true))
+assert(channel_layout:find("Avery  " .. os.date("%H:%M", 5) .. "  :white_check_mark: 2  :custom:", 1, true))
 local slackbuf = require("slackbuf")
 local reaction_fixture = {
   messages = {
@@ -514,16 +514,22 @@ local function reaction_header()
   )
   return table.concat(rows, "\n")
 end
-assert(reaction_header():find("   14     :team_stamp: 2  :unknown:", 1, true))
-slackbuf.setup({ reactions = { ["+1"] = ":+1:", team_stamp = "★" } })
-assert(reaction_header():find("  :+1: 14     ★ 2  :unknown:", 1, true))
+assert(reaction_header():find("  :+1: 14  :-1:  :team_stamp: 2  :unknown:", 1, true))
+slackbuf.setup({ reactions = { ["+1"] = " ", team_stamp = "★" } })
+assert(reaction_header():find("   14  :-1:  ★ 2  :unknown:", 1, true))
 slackbuf.setup()
-assert(reaction_header():find("   14     :team_stamp: 2  :unknown:", 1, true))
+assert(reaction_header():find("  :+1: 14  :-1:  :team_stamp: 2  :unknown:", 1, true))
 reaction_fixture.messages[1].reactions = {}
 for _, name in ipairs({ "heart", "tada", "white_check_mark", "fire", "rocket", "eyes", "thumbsup", "thumbsdown" }) do
   table.insert(reaction_fixture.messages[1].reactions, { name = name, count = 1 })
 end
-assert(reaction_header():find("  :heart:  󱁖            :eyes:      ", 1, true))
+assert(
+  reaction_header():find(
+    "  :heart:  :tada:  :white_check_mark:  :fire:  :rocket:  :eyes:  :thumbsup:  :thumbsdown:",
+    1,
+    true
+  )
+)
 
 assert(channel_layout:find("channel root <tag> & &lt; &quot; @ドット <@U1> next Example link", 1, true))
 assert(channel_layout:find(os.date("%Y-%m-%d", 5), 1, true))
