@@ -172,6 +172,8 @@ function View:ensure_buffer()
       buffer = buf,
       callback = function()
         vim.opt_local.wrap = true
+        -- Layout padding is not source whitespace; keep listchars off here.
+        vim.opt_local.list = false
         vim.opt_local.linebreak = true
         vim.opt_local.breakindent = true
         vim.opt_local.breakindentopt = "min:12"

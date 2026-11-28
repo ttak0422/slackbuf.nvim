@@ -85,6 +85,8 @@ vim.api.nvim_buf_set_lines(original, 0, -1, false, { "first", "original line", "
 vim.bo[original].modified = false
 vim.api.nvim_win_set_cursor(0, { 2, 3 })
 vim.wo.breakindent = false
+vim.opt.list = true
+vim.opt.listchars = "tab:> ,trail:-"
 vim.wo.foldmethod, vim.wo.foldenable, vim.wo.foldcolumn = "indent", true, "1"
 assert(vim.fn.exists(":SlackBufSetup") == 0)
 vim.cmd.SlackBufOpen()
@@ -148,6 +150,7 @@ assert(painted_on_enter, "the DM must be drawn before BufEnter")
 assert(same_editor_window(), "opening a DM must not create a window")
 local buf = vim.api.nvim_get_current_buf()
 assert(not vim.wo.foldenable and vim.wo.foldcolumn == "0" and vim.wo.foldmethod == "manual")
+assert(not vim.wo.list, "SlackBuf must hide whitespace markers in avatar padding")
 assert(vim.bo[buf].buftype == "acwrite" and vim.bo[buf].modeline == false and vim.bo[buf].swapfile == false)
 local load_ns = vim.api.nvim_get_namespaces()["slackbuf-spinner"]
 local function load_frame()
@@ -196,6 +199,7 @@ assert(table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n"):find("o
 local toggle_calls = #calls
 vim.cmd.SlackBuf()
 assert(vim.api.nvim_get_current_buf() == original and #calls == toggle_calls)
+assert(vim.wo.list and vim.wo.listchars:find("trail:-", 1, true), "the editor must keep its whitespace markers")
 vim.cmd.SlackBuf()
 assert(vim.api.nvim_get_current_buf() == buf and calls[#calls][1] == "conversations")
 assert(vim.trim(vim.api.nvim_get_current_line()) == "ドット", "home must restore the selected DM")
