@@ -1,7 +1,7 @@
 ---
 status: proposed
 date: 2026-11-28
-discussion: "https://github.com/ttak0422/slackbuf.nvim/compare/main...slackbuf-desktop-session"
+discussion: "https://github.com/ttak0422/slackbuf.nvim/pull/1"
 ---
 
 # Prefer explicit Slack desktop session import on macOS
