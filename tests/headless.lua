@@ -337,7 +337,16 @@ end
 vim.cmd.write()
 assert(calls[#calls][1] == "post" and calls[#calls][2][2] == "D123" and calls[#calls][2][3] == "1.000001")
 assert(calls[#calls][2][4] == "返信\n二行目")
-assert(vim.deep_equal(divider_marks("Reply in thread"), { { "  Sending…", "Comment" } }))
+local sending = divider_marks("Reply in thread")[1][1]
+assert(sending:find("⠋ Sending…", 1, true) and not vim.bo[buf].modifiable)
+local before_frame = vim.api.nvim_buf_get_changedtick(buf)
+assert(
+  vim.wait(500, function()
+    return divider_marks("Reply in thread")[1][1] ~= sending
+  end),
+  "sending indicator must animate"
+)
+assert(vim.api.nvim_buf_get_changedtick(buf) == before_frame, "sending animation must not edit the buffer")
 deliver("post_uncertain", "delivery unknown")
 assert(vim.deep_equal(divider_marks("Reply in thread"), { { "  delivery unknown", "WarningMsg" } }))
 no = #calls

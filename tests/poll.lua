@@ -68,6 +68,11 @@ assert(
   calls[#calls][1] == "delta" and calls[#calls][2][4] == "10.000002",
   "a local send must not advance the fetch cursor"
 )
+local len = #view.screen.messages
+reply("delta", { messages = { { ts = "11.000001", text = "server version" } }, cursor = "" })
+assert(has("server version") and not has("local send") and #view.screen.messages == len, "poll replaces the local echo")
+view.poll_next = 0
+poll.tick(view)
 local late = calls[#calls][2][1]
 view:close()
 view:event(late, "delta", { messages = { { text = "late", ts = "10.000003" } }, cursor = "" })

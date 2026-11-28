@@ -1,4 +1,5 @@
 local ts = require("slackbuf.timestamp")
+local pages = require("slackbuf.message_pages")
 local parts, before = ts.parts, ts.before
 local M = {}
 
@@ -33,26 +34,30 @@ function M.apply(view)
     return
   end
   view.poll_pending = nil
-  local seen, extra = {}, {}
-  for _, item in ipairs(view.screen.messages) do
+  local seen, extra, changed = {}, {}, false
+  for index, item in ipairs(view.screen.messages) do
     if item.ts then
-      seen[item.ts] = true
+      seen[item.ts] = index
     end
   end
   for ts, item in pairs(delta) do
     if not view.screen.poll_watermark or before(view.screen.poll_watermark, ts) then
       view.screen.poll_watermark = ts
     end
-    if not seen[ts] then
+    local index = seen[ts]
+    if not index then
       extra[#extra + 1] = item
+    elseif pages.replace_echo(view.screen.messages, index, item) then
+      changed = true
     end
   end
-  if #extra == 0 then
-    return
+  if #extra > 0 then
+    vim.list_extend(view.screen.messages, extra)
+    ts.sort_messages(view.screen.messages)
   end
-  vim.list_extend(view.screen.messages, extra)
-  ts.sort_messages(view.screen.messages)
-  view:paint()
+  if changed or #extra > 0 then
+    view:paint()
+  end
 end
 
 function M.clear(view)

@@ -16,7 +16,7 @@ local function thread_progress(screen)
       else
         screen.expected_latest = item.latest_reply or screen.expected_latest
       end
-    elseif timestamp.parts(ts) and not seen[ts] then
+    elseif not item.literal and timestamp.parts(ts) and not seen[ts] then
       seen[ts] = true
       count = count + 1
       if not tail or timestamp.before(tail, ts) then
@@ -36,25 +36,53 @@ function M.begin(screen, append)
   end
 end
 
+-- Replace acknowledged local echoes by Slack timestamp, never by text.
+function M.replace_echo(messages, index, remote)
+  if messages[index].literal and not remote.literal then
+    messages[index] = remote
+    return true
+  end
+  return false
+end
+
 local function merge(screen, kind, page, append)
   local messages = type(page.messages) == "table" and page.messages or {}
   if kind == "history" then
     messages = vim.fn.reverse(messages)
   end
+  local seen = {}
   if not append then
+    local retained = false
+    for _, item in ipairs(messages) do
+      if item.ts then
+        seen[item.ts] = true
+      end
+    end
+    for _, item in ipairs(screen.messages) do
+      if item.literal and timestamp.parts(item.ts) and not seen[item.ts] then
+        messages[#messages + 1] = item
+        retained = true
+      end
+    end
+    if retained then
+      timestamp.sort_messages(messages)
+    end
     screen.messages = messages
     screen.poll_watermark = nil
     return
   end
 
-  local seen, extra = {}, {}
-  for _, item in ipairs(screen.messages) do
+  local extra = {}
+  for i, item in ipairs(screen.messages) do
     if item.ts then
-      seen[item.ts] = true
+      seen[item.ts] = i
     end
   end
   for _, item in ipairs(messages) do
-    if item.ts and not seen[item.ts] then
+    local index = item.ts and seen[item.ts]
+    if type(index) == "number" then
+      M.replace_echo(screen.messages, index, item)
+    elseif item.ts and not index then
       extra[#extra + 1] = item
       seen[item.ts] = true
     end

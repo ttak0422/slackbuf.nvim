@@ -110,6 +110,7 @@ function View:watch_buffer(buf)
 end
 
 function View:reset()
+  self:stop_sending_spinner()
   self:loading(false)
   attachments.clear(self.draft)
   poll.clear(self)
@@ -751,7 +752,7 @@ function View:paste_attachment()
   api.nvim_feedkeys(vim.keycode("<C-v>"), "in", false)
 end
 
-function View:draft_hint()
+function View:draft_hint(frame)
   local draft = self.draft
   if draft.hint then
     pcall(api.nvim_buf_del_extmark, self.buf, ns, draft.hint)
@@ -761,9 +762,28 @@ function View:draft_hint()
     return
   end
   draft.hint = api.nvim_buf_set_extmark(self.buf, ns, #draft.prefix - 1, 0, {
-    virt_text = { { "  " .. draft.status, draft.uncertain and "WarningMsg" or "Comment" } },
+    virt_text = {
+      { "  " .. (frame and frame .. " " or "") .. draft.status, draft.uncertain and "WarningMsg" or "Comment" },
+    },
     virt_text_pos = "eol",
   })
+end
+
+function View:stop_sending_spinner()
+  if self.stop_post_spinner then
+    self.stop_post_spinner()
+    self.stop_post_spinner = nil
+  end
+end
+
+function View:sending_spinner()
+  self:stop_sending_spinner()
+  local id, draft = self.post_id, self.draft
+  self.stop_post_spinner = spinner.start(function()
+    return self.post_id == id and self.draft == draft and self:valid()
+  end, function(frame)
+    self:draft_hint(frame)
+  end)
 end
 
 function View:leave_draft()
@@ -858,12 +878,13 @@ function View:submit()
   self.post_id = self.io.next()
   draft.status, draft.sent_text = "Sending…", text
   vim.bo[self.buf].modifiable = false
-  self:draft_hint()
+  self:sending_spinner()
   local args = { self.post_id, self.conversation.id, self.screen.root or "", text }
   if count > 0 then
     args[5] = files
   end
   if not self.io.send("post", args) then
+    self:stop_sending_spinner()
     self.post_id, draft.status = nil, nil
     vim.bo[self.buf].modifiable = true
     self:draft_hint()
@@ -880,6 +901,7 @@ function View:event(id, kind, payload)
     return
   end
   if id == self.post_id then
+    self:stop_sending_spinner()
     self.post_id = nil
     if not self:valid() then
       attachments.clear(self.draft)

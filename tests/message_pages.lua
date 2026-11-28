@@ -47,4 +47,17 @@ history.poll_watermark = late.ts
 assert(not pages.accept(history, "history", { messages = { middle, early, root } }, true))
 assert_order(history, root.ts, early.ts, middle.ts, late.ts)
 assert(history.poll_watermark == late.ts)
+local echoed = message("11.000000", { text = "local echo", literal = true })
+local synced = message(echoed.ts, { text = "server copy" })
+local outgoing = { messages = { late, echoed } }
+pages.accept(outgoing, "history", { messages = { late } }, false)
+assert_order(outgoing, late.ts, echoed.ts)
+assert(outgoing.messages[2] == echoed, "a stale refresh must not hide the confirmed echo")
+pages.accept(outgoing, "history", { messages = { synced, late } }, false)
+assert_order(outgoing, late.ts, synced.ts)
+assert(vim.deep_equal(outgoing.messages[2], synced), "a synchronized post replaces its local echo")
+outgoing.messages[2] = echoed
+pages.accept(outgoing, "history", { messages = { synced } }, true)
+assert_order(outgoing, late.ts, synced.ts)
+assert(vim.deep_equal(outgoing.messages[2], synced), "a later page also replaces a matching echo")
 print("SlackBuf message page merge and continuation checks passed")
