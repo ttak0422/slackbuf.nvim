@@ -172,6 +172,8 @@ function View:ensure_buffer()
       buffer = buf,
       callback = function()
         vim.opt_local.wrap = true
+        -- Layout padding is not source whitespace; keep listchars off here.
+        vim.opt_local.list = false
         vim.opt_local.linebreak = true
         vim.opt_local.breakindent = true
         vim.opt_local.breakindentopt = "min:12"
@@ -253,10 +255,6 @@ function View:focus(origin)
   api.nvim_set_current_win(origin.win)
 end
 
-local function divider(root)
-  return root and "--- reply in the thread ---" or "--- new message ---"
-end
-
 -- Virtual text only: animation must not modify the draft buffer or its undo
 -- history, and must not trigger rendering or avatar requests.
 function View:loading(on, row)
@@ -318,7 +316,6 @@ function View:paint()
       anchor_offset = cursor[1] - first
     end
   end
-  lines[#lines + 1] = divider(self.screen.root)
   draft.prefix = vim.list_slice(lines, 1, #lines)
   vim.list_extend(lines, draft.lines)
   self.painting = true
@@ -778,13 +775,13 @@ function View:draft_hint()
   local draft = self.draft
   if draft.hint then
     pcall(api.nvim_buf_del_extmark, self.buf, ns, draft.hint)
+    draft.hint = nil
   end
-  local hint = self.screen.root and "Reply in thread" or "New message"
-  if draft.status then
-    hint = draft.status .. "  ·  " .. hint
+  if not draft.status then
+    return
   end
   draft.hint = api.nvim_buf_set_extmark(self.buf, ns, #draft.prefix - 1, 0, {
-    virt_text = { { "  " .. hint, draft.uncertain and "WarningMsg" or "Comment" } },
+    virt_text = { { "  " .. draft.status, draft.uncertain and "WarningMsg" or "Comment" } },
     virt_text_pos = "eol",
   })
 end

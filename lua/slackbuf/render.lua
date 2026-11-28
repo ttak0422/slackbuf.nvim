@@ -204,6 +204,9 @@ function M.rows(screen, conversation, workspace, names)
       highlights[#highlights + 1] = { line = #lines - 1, group = group }
     end
   end
+  local function separator(label)
+    add("  ── " .. label .. " ──", "Comment")
+  end
   local function color(group, start, finish, url)
     highlights[#highlights + 1] = { line = #lines - 1, group = group, start = start, finish = finish, url = url }
   end
@@ -246,7 +249,7 @@ function M.rows(screen, conversation, workspace, names)
   for index, item in ipairs(screen.messages) do
     local day = time_at(item.ts, "%Y-%m-%d")
     if day and day ~= prior_day then
-      add("  ── " .. day .. " ──", "Comment")
+      separator(day)
       add("")
       prior_day = day
     end
@@ -306,6 +309,7 @@ function M.rows(screen, conversation, workspace, names)
   if #screen.messages == 0 and not screen.status then
     add("(no messages)", "Comment")
   end
+  separator(screen.root and "Reply in thread" or "New message")
   return lines, items, highlights
 end
 

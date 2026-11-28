@@ -85,6 +85,8 @@ vim.api.nvim_buf_set_lines(original, 0, -1, false, { "first", "original line", "
 vim.bo[original].modified = false
 vim.api.nvim_win_set_cursor(0, { 2, 3 })
 vim.wo.breakindent = false
+vim.opt.list = true
+vim.opt.listchars = "tab:> ,trail:-"
 vim.wo.foldmethod, vim.wo.foldenable, vim.wo.foldcolumn = "indent", true, "1"
 assert(vim.fn.exists(":SlackBufSetup") == 0)
 vim.cmd.SlackBufOpen()
@@ -148,6 +150,7 @@ assert(painted_on_enter, "the DM must be drawn before BufEnter")
 assert(same_editor_window(), "opening a DM must not create a window")
 local buf = vim.api.nvim_get_current_buf()
 assert(not vim.wo.foldenable and vim.wo.foldcolumn == "0" and vim.wo.foldmethod == "manual")
+assert(not vim.wo.list, "SlackBuf must hide whitespace markers in avatar padding")
 assert(vim.bo[buf].buftype == "acwrite" and vim.bo[buf].modeline == false and vim.bo[buf].swapfile == false)
 local load_ns = vim.api.nvim_get_namespaces()["slackbuf-spinner"]
 local function load_frame()
@@ -196,6 +199,7 @@ assert(table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n"):find("o
 local toggle_calls = #calls
 vim.cmd.SlackBuf()
 assert(vim.api.nvim_get_current_buf() == original and #calls == toggle_calls)
+assert(vim.wo.list and vim.wo.listchars:find("trail:-", 1, true), "the editor must keep its whitespace markers")
 vim.cmd.SlackBuf()
 assert(vim.api.nvim_get_current_buf() == buf and calls[#calls][1] == "conversations")
 assert(vim.trim(vim.api.nvim_get_current_line()) == "ドット", "home must restore the selected DM")
@@ -284,18 +288,26 @@ assert(vim.api.nvim_get_current_buf() == buf and vim.bo[buf].modifiable)
 for _, map in ipairs(vim.api.nvim_buf_get_keymap(buf, "n")) do
   assert(map.lhs ~= "i" and map.lhs ~= "r" and map.lhs ~= "D", "standard editing keys must not be mapped")
 end
-assert(read_view():find("root", 1, true) and read_view():find("--- reply in the thread ---", 1, true))
+assert(read_view():find("root", 1, true) and read_view():find("  ── Reply in thread ──", 1, true))
 vim.cmd.normal({ bang = true, args = { "Gi返信" } })
 assert(vim.api.nvim_buf_get_lines(buf, -2, -1, false)[1] == "返信", "native insert edits input without a transition")
 vim.api.nvim_buf_set_lines(buf, -1, -1, false, { "二行目" })
 local ns = vim.api.nvim_get_namespaces()["slackbuf-render"]
-local has_hint = false
-for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
-  if mark[4].virt_text and mark[4].virt_text[1][1] == "  Reply in thread" then
-    has_hint = true
+local function divider_marks(label)
+  local found, virtual = false, {}
+  for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
+    local row = vim.api.nvim_buf_get_lines(buf, mark[2], mark[2] + 1, false)[1]
+    if row == "  ── " .. label .. " ──" then
+      found = found or mark[4].line_hl_group == "Comment"
+      if mark[4].virt_text then
+        virtual[#virtual + 1] = mark[4].virt_text[1]
+      end
+    end
   end
+  assert(found, "composer divider must match the date separator highlight")
+  return virtual
 end
-assert(has_hint, "reply hint must be virtual")
+assert(#divider_marks("Reply in thread") == 0, "the divider must not repeat its label as virtual text")
 assert(not read_view():find("G i", 1, true))
 assert(
   read_view():find("- Back", 1, true)
@@ -325,7 +337,9 @@ end
 vim.cmd.write()
 assert(calls[#calls][1] == "post" and calls[#calls][2][2] == "D123" and calls[#calls][2][3] == "1.000001")
 assert(calls[#calls][2][4] == "返信\n二行目")
+assert(vim.deep_equal(divider_marks("Reply in thread"), { { "  Sending…", "Comment" } }))
 deliver("post_uncertain", "delivery unknown")
+assert(vim.deep_equal(divider_marks("Reply in thread"), { { "  delivery unknown", "WarningMsg" } }))
 no = #calls
 vim.cmd.SlackBufSend()
 assert(#calls == no and read_view():find("返信\n二行目", 1, true))
@@ -338,17 +352,18 @@ vim.cmd.write()
 assert(calls[#calls][1] == "post" and calls[#calls][2][3] == "1.000001")
 deliver("posted", "2.000001")
 local reply, thread_divider =
-  read_view():find("確定した返信", 1, true), read_view():find("--- reply in the thread ---", 1, true)
+  read_view():find("確定した返信", 1, true), read_view():find("  ── Reply in thread ──", 1, true)
 assert(reply and thread_divider and reply < thread_divider and vim.bo[buf].modifiable and not vim.bo[buf].modified)
 use_map("-")
 assert(vim.bo[buf].modifiable and vim.api.nvim_get_current_buf() == buf)
-assert(read_view():find("--- new message ---", 1, true))
+assert(read_view():find("  ── New message ──", 1, true))
+assert(#divider_marks("New message") == 0)
 vim.cmd.normal({ bang = true, args = { "Gi新規DM" } })
 vim.cmd.SlackBufSend()
 assert(calls[#calls][1] == "post" and calls[#calls][2][3] == "")
 deliver("posted", "3.000001")
 assert(vim.bo[buf].modifiable and not vim.bo[buf].modified, "composer should stay open with a fresh input")
-local sent, divider = read_view():find("新規DM", 1, true), read_view():find("--- new message ---", 1, true)
+local sent, divider = read_view():find("新規DM", 1, true), read_view():find("  ── New message ──", 1, true)
 assert(sent and divider and sent < divider, "sent message must appear above the composer")
 vim.g.slackbuf_confirm_send = false
 vim.fn.confirm = function()
