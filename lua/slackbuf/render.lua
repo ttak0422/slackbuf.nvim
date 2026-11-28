@@ -4,17 +4,16 @@ local indent = "     "
 local system_names = { USLACK = "Slack", USLACKBOT = "Slackbot" }
 local entities = { lt = "<", gt = ">", amp = "&" }
 local emoji = {
-  thumbsup = "👍",
-  ["+1"] = "👍",
-  ["-1"] = "👎",
-  thumbsdown = "👎",
-  heart = "♥",
-  eyes = "👀",
-  tada = "🎉",
-  white_check_mark = "✓",
-  fire = "🔥",
-  rocket = "🚀",
+  ["+1"] = " ",
+  ["-1"] = " ",
+  heart = ":hearts: ",
+  tada = "󱁖 ",
+  white_check_mark = " ",
+  fire = " ",
+  rocket = " ",
+  eyes = ":eyes:",
 }
+emoji.thumbsup, emoji.thumbsdown = emoji["+1"], emoji["-1"]
 
 local reaction_overrides = {}
 
@@ -147,7 +146,8 @@ local function reactions(item)
     local name = M.plain(reaction.name)
     if name ~= "" and type(reaction.count) == "number" and reaction.count > 0 then
       local glyph = reaction_overrides[name] or emoji[name] or ":" .. name .. ":"
-      chips[#chips + 1] = glyph .. (reaction.count > 1 and (" " .. reaction.count) or "")
+      local count = reaction.count > 1 and ((glyph:match("%s$") and "" or " ") .. reaction.count) or ""
+      chips[#chips + 1] = glyph .. count
     end
   end
   return chips
