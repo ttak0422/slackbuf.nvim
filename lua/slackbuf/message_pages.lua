@@ -72,6 +72,7 @@ function M.accept(screen, kind, page, append)
   merge(screen, kind, page, append)
   screen.cursor = type(page.cursor) == "string" and page.cursor or ""
   if not screen.root then
+    screen.history_loaded = true
     return false
   end
 

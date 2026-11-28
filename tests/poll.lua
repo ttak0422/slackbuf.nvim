@@ -14,6 +14,9 @@ local view = require("slackbuf.view").new({
 })
 local dm = { id = "D1", kind = "im", name = "Dot", user = "U1" }
 view:open(dm, "Fixture")
+local before_loading = #calls
+vim.api.nvim_exec_autocmds("FocusGained", {})
+assert(#calls == before_loading, "poll must not race the initial history request")
 local function reply(kind, payload)
   view:event(calls[#calls][2][1], kind, payload)
 end
@@ -22,7 +25,7 @@ local function has(text)
 end
 reply("history", { messages = { { text = "initial", ts = "9.000001" } }, cursor = "older-dm" })
 vim.api.nvim_exec_autocmds("FocusGained", {})
-assert(calls[#calls][1] == "delta" and calls[#calls][2][4] == "9.000001")
+assert(calls[#calls][1] == "delta" and calls[#calls][2][4] == "0.000000")
 
 local get_mode = vim.api.nvim_get_mode
 vim.api.nvim_get_mode = function()
@@ -65,9 +68,69 @@ view.screen.messages[#view.screen.messages + 1] = { ts = "11.000001", text = "lo
 view.poll_next = 0
 vim.api.nvim_exec_autocmds("FocusGained", {})
 assert(
-  calls[#calls][1] == "delta" and calls[#calls][2][4] == "10.000002",
-  "a local send must not advance the fetch cursor"
+  calls[#calls][1] == "delta" and calls[#calls][2][4] == "0.000000",
+  "a local send must not advance the conversation overlap"
 )
+reply("delta", { messages = {}, cursor = "" })
+local dm_win = vim.api.nvim_get_current_win()
+local other_buf = vim.api.nvim_create_buf(false, true)
+local other_win = vim.api.nvim_open_win(other_buf, true, { split = "right" })
+view.poll_next = 0
+before = #calls
+poll.tick(view)
+assert(#calls == before, "a different split must not poll the unfocused DM")
+vim.api.nvim_set_current_win(dm_win)
+assert(calls[#calls][1] == "delta" and #calls == before + 1, "returning to a DM must immediately catch up")
+reply("delta", { messages = {}, cursor = "" })
+vim.api.nvim_win_close(other_win, true)
+
+view:request(true)
+assert(calls[#calls][1] == "history" and calls[#calls][2][3] == "older-dm")
+reply("history_error", "temporary older-page failure")
+view.poll_next = 0
+poll.tick(view)
+assert(calls[#calls][1] == "delta", "an older-page error must not stop new message polling")
+reply("delta", { messages = { { text = "after older-page error", ts = "10.000003" } }, cursor = "" })
+assert(has("after older-page error"), "new messages should still appear after the error")
+
+-- Slack sends a thread reply as metadata on the existing parent; there
+-- is no new top-level message and the parent's timestamp does not advance.
+view.poll_next = 0
+poll.tick(view)
+reply("delta", { messages = { { text = "initial", ts = "9.000001", reply_count = 1, latest_reply = "11.000002" } } })
+assert(has("↳ 1 reply") and view.screen.messages[1].latest_reply == "11.000002")
+local total = #view.screen.messages
+view.poll_next = 0
+poll.tick(view)
+reply("delta", { messages = { { text = "initial", ts = "9.000001", reply_count = 2, latest_reply = "11.000003" } } })
+assert(has("↳ 2 replies") and #view.screen.messages == total, "metadata changes must not duplicate the parent")
+view.poll_next = 0
+poll.tick(view)
+local unchanged_tick = vim.api.nvim_buf_get_changedtick(0)
+reply("delta", { messages = { { text = "initial", ts = "9.000001", reply_count = 2, latest_reply = "11.000003" } } })
+assert(vim.api.nvim_buf_get_changedtick(0) == unchanged_tick, "unchanged metadata must not repaint")
+vim.api.nvim_get_mode = function()
+  return { mode = "i" }
+end
+view.poll_next = 0
+poll.tick(view)
+reply("delta", { messages = { { text = "initial", ts = "9.000001", reply_count = 2, latest_reply = "11.000003" } } })
+assert(not view.poll_pending, "unchanged overlap during insert must not block subsequent polling")
+vim.api.nvim_get_mode = get_mode
+view.poll_next = 0
+poll.tick(view)
+reply("delta", { messages = { { text = "initial", ts = "9.000001" } } })
+assert(not has("↳ 2 replies"), "removing the final reply must remove the label")
+
+local history = {}
+for i = 22, 1, -1 do
+  history[#history + 1] = { ts = ("30.%06d"):format(i), text = "parent " .. i }
+end
+view:refresh()
+reply("history", { messages = history, cursor = "older" })
+view.poll_next = 0
+poll.tick(view)
+assert(calls[#calls][2][4] == "30.000012", "normal polling should overlap only the last ten parents")
 local late = calls[#calls][2][1]
 view:close()
 view:event(late, "delta", { messages = { { text = "late", ts = "10.000003" } }, cursor = "" })

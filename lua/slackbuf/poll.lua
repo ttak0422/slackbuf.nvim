@@ -1,6 +1,7 @@
 local ts = require("slackbuf.timestamp")
 local parts, before = ts.parts, ts.before
 local M = {}
+local reply_overlap = 10
 
 local function interval()
   local seconds = vim.g.slackbuf_poll_interval
@@ -33,26 +34,35 @@ function M.apply(view)
     return
   end
   view.poll_pending = nil
-  local seen, extra = {}, {}
+  local seen, extra, labels_changed = {}, {}, false
   for _, item in ipairs(view.screen.messages) do
     if item.ts then
-      seen[item.ts] = true
+      seen[item.ts] = item
     end
   end
   for ts, item in pairs(delta) do
     if not view.screen.poll_watermark or before(view.screen.poll_watermark, ts) then
       view.screen.poll_watermark = ts
     end
-    if not seen[ts] then
+    local existing = seen[ts]
+    if not existing then
       extra[#extra + 1] = item
+    elseif not view.screen.root then
+      -- A reply changes its parent's metadata, not the parent's timestamp.
+      -- Also handle Slack omitting reply_count after the last reply is deleted.
+      if (existing.reply_count or 0) ~= (item.reply_count or 0) then
+        labels_changed = true
+      end
+      existing.reply_count, existing.latest_reply = item.reply_count, item.latest_reply
     end
   end
-  if #extra == 0 then
-    return
+  if #extra > 0 then
+    vim.list_extend(view.screen.messages, extra)
+    ts.sort_messages(view.screen.messages)
   end
-  vim.list_extend(view.screen.messages, extra)
-  ts.sort_messages(view.screen.messages)
-  view:paint()
+  if labels_changed or #extra > 0 then
+    view:paint()
+  end
 end
 
 function M.clear(view)
@@ -83,18 +93,36 @@ function M.tick(view)
     or view.poll_pending
     or view.read_id
     or view.post_id
-    or view.screen.status
-    or (view.screen.root and view.screen.cursor ~= "")
+    or (view.screen.root and (view.screen.status or view.screen.cursor ~= ""))
+    or (not view.screen.root and not view.screen.history_loaded)
     or vim.uv.now() < (view.poll_next or 0)
   then
     return
   end
   view.poll_next = vim.uv.now() + interval()
   local oldest = view.screen.poll_watermark or "0.000000"
-  for _, item in ipairs(view.screen.messages) do
-    -- A locally confirmed send may be newer than an unseen incoming reply.
-    if not item.literal and parts(item.ts) and before(oldest, item.ts) then
-      oldest = item.ts
+  if view.screen.root then
+    for _, item in ipairs(view.screen.messages) do
+      -- A locally confirmed send may be newer than an unseen incoming reply.
+      if not item.literal and parts(item.ts) and before(oldest, item.ts) then
+        oldest = item.ts
+      end
+    end
+  else
+    -- Slack filters oldest strictly. Start just before a small window of
+    -- recent parents, reusing the normal history poll rather than polling
+    -- each thread. Older messages stay readable and can be refreshed with R.
+    oldest = "0.000000"
+    local parents = 0
+    for i = #view.screen.messages, 1, -1 do
+      local item = view.screen.messages[i]
+      if not item.literal and parts(item.ts) then
+        parents = parents + 1
+        if parents > reply_overlap then
+          oldest = item.ts
+          break
+        end
+      end
     end
   end
   local request = { oldest = oldest, items = {}, cursors = {}, pages = 0 }
@@ -122,7 +150,11 @@ function M.watch(view, buf)
     end
     vim.defer_fn(next_tick, interval())
   end
-  vim.api.nvim_create_autocmd("BufEnter", { buffer = buf, callback = start })
+  local function resume()
+    M.tick(view)
+    start()
+  end
+  vim.api.nvim_create_autocmd({ "BufEnter", "WinEnter" }, { buffer = buf, callback = resume })
   vim.api.nvim_create_autocmd("ModeChanged", {
     buffer = buf,
     callback = function()
@@ -142,12 +174,11 @@ function M.watch(view, buf)
       if view.poll_unfocused then
         view.poll_timer = nil
       else
-        start()
-        M.tick(view)
+        resume()
       end
     end,
   })
-  vim.api.nvim_create_autocmd("BufLeave", {
+  vim.api.nvim_create_autocmd({ "BufLeave", "WinLeave" }, {
     buffer = buf,
     callback = function()
       view.poll_timer = nil
@@ -202,6 +233,20 @@ function M.event(view, id, kind, payload)
     return
   end
   view.poll_request = nil
+  if not view.screen.root then
+    -- Don't let an unchanged overlap occupy the pending slot and pause
+    -- polling just because the user happens to be editing a draft.
+    for _, existing in ipairs(view.screen.messages) do
+      local item = request.items[existing.ts]
+      if
+        item
+        and (item.reply_count or 0) == (existing.reply_count or 0)
+        and item.latest_reply == existing.latest_reply
+      then
+        request.items[existing.ts] = nil
+      end
+    end
+  end
   if next(request.items) then
     view.poll_pending = request.items
     M.apply(view)
