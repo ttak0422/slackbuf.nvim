@@ -123,7 +123,7 @@ local function browsing_only()
   return false
 end
 
-local function login_manual(origin, save)
+local function login_manual(origin)
   if not browsing_only() or logout_id or login_id then
     return
   end
@@ -140,7 +140,7 @@ local function login_manual(origin, save)
   clear_view()
   login_id = next_id()
   login_origin = origin
-  if not send("login_browser", { login_id, token, cookie, save == true }) then
+  if not send("login_browser", { login_id, token, cookie }) then
     login_id, login_origin = nil, nil
   end
 end
@@ -165,7 +165,12 @@ local function choose_browser_workspace(id, rows, desktop)
   for _, team in ipairs(rows) do
     if type(team) == "table" and type(team.id) == "string" and team.id:match("^T[A-Z0-9]+$") then
       local name = plain(team.name)
-      choices[#choices + 1] = { team = team.id, label = name ~= "" and name or team.id }
+      local workspace_label = name ~= "" and name or team.id
+      choices[#choices + 1] = {
+        team = team.id,
+        profile = team.profile,
+        label = desktop and (workspace_label .. " · " .. plain(team.profile)) or workspace_label,
+      }
     end
   end
   if not desktop then
@@ -203,7 +208,7 @@ local function choose_browser_workspace(id, rows, desktop)
       clear_view()
       login_id, login_origin = next_id(), origin
       local method = desktop and "login_desktop" or "login_profile"
-      if not send(method, { login_id, choice.team }) then
+      if not send(method, { login_id, choice.team, choice.profile }) then
         login_id, login_origin = nil, nil
       end
     end
@@ -396,6 +401,7 @@ function M.event(id, kind, payload)
       if workspace == "" then
         workspace = plain(payload.id)
       end
+      workspace = workspace .. " · " .. plain(payload.user_id)
       M.home(origin)
     elseif kind == "login_error" then
       tell(plain(payload), vim.log.levels.ERROR)

@@ -11,10 +11,10 @@ import (
 
 var errDesktopUnavailable = errors.New("Slack desktop session import is available on macOS only")
 
-func desktopCandidates(context.Context) ([]core.Workspace, error) {
+func desktopCandidates(context.Context) ([]desktopChoice, error) {
 	return nil, errDesktopUnavailable
 }
 
-func desktopConnect(context.Context, *core.Client, string) (core.Session, error) {
+func desktopConnect(context.Context, *core.Client, string, string) (core.Session, error) {
 	return core.Session{}, errDesktopUnavailable
 }

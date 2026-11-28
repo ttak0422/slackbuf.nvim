@@ -24,7 +24,7 @@ local function matches(picker, n)
 end
 vim.cmd.SlackBuf()
 assert(requests[#requests][1] == "browser_workspaces")
-reply(requests[#requests][2][1], "logged_in", { id = "T1", name = "Fixture" })
+reply(requests[#requests][2][1], "logged_in", { id = "T1", name = "Fixture", user_id = "U123" })
 vim.cmd.SlackBufSelect()
 local picker, prompt = current_picker()
 assert(requests[#requests][1] == "conversations")

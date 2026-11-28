@@ -100,33 +100,6 @@ func (e macEntry) load(ctx context.Context) (core.Session, error) {
 	return core.DecodeBrowserCredential(payload)
 }
 
-func (e macEntry) save(ctx context.Context, s core.Session) error {
-	payload, err := s.EncodeBrowserCredential()
-	if err != nil || len(payload) > 16384 {
-		return errors.New("could not encode SlackBuf credentials")
-	}
-	value := base64.RawURLEncoding.EncodeToString(payload)
-	// security -i reads the command via a pipe, so credentials are neither
-	// process arguments nor environment variables. All tokens in this command
-	// are fixed strings or restricted to safe ASCII. Never expose CLI output.
-	line := "add-generic-password -U -s " + keychainService + " -a " + e.id + " -w " + value + "\n"
-	// Apple's interactive reader uses a fixed 4096-byte input buffer.
-	if len(line) >= 4096 {
-		return errors.New("SlackBuf credential exceeds the Keychain CLI input limit")
-	}
-	cmd := exec.CommandContext(ctx, e.security, "-i")
-	cmd.Stdin = strings.NewReader(line)
-	if err := cmd.Run(); err != nil {
-		return errors.New("could not save SlackBuf credentials in macOS Keychain")
-	}
-	// Interactive security may exit 0 even if the individual command failed.
-	got, err := e.loadRaw(ctx)
-	if err != nil || got != value {
-		return errors.New("could not verify SlackBuf credentials in macOS Keychain")
-	}
-	return nil
-}
-
 func (e macEntry) remove(ctx context.Context) error {
 	err := exec.CommandContext(ctx, e.security, "delete-generic-password", "-s", keychainService, "-a", e.id).Run()
 	if err == nil {

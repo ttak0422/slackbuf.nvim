@@ -6,7 +6,7 @@ function! slackbuf#notify(method, args) abort
     if empty(binary)
       throw 'slackbuf: executable not found'
     endif
-    call goda#register('slackbuf', binary, {'version': 15})
+    call goda#register('slackbuf', binary, {'version': 16})
     let s:registered = v:true
   endif
   return call('goda#notify', ['slackbuf', a:method] + a:args)

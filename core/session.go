@@ -9,14 +9,6 @@ type apiError string
 
 func (e apiError) Error() string { return "Slack: " + string(e) }
 
-// EncodeBrowserCredential is for an explicit OS-vault save only.
-func (s Session) EncodeBrowserCredential() ([]byte, error) {
-	if !s.BrowserSession() || !teamPattern.MatchString(s.Workspace.ID) {
-		return nil, errors.New("invalid browser credential")
-	}
-	return json.Marshal(savedBrowser{Workspace: s.Workspace, Token: s.token, Cookie: s.cookie})
-}
-
 type savedBrowser struct {
 	Workspace Workspace `json:"workspace"`
 	Token     string    `json:"access"`

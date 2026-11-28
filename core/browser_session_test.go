@@ -37,7 +37,7 @@ func TestBrowserSessionLoginAndThreadPost(t *testing.T) {
 	})
 	ctx := context.Background()
 	s, err := c.LoginBrowser(ctx, token, cookie)
-	if err != nil || s.Workspace != (Workspace{ID: "T123", Name: "Fixture"}) {
+	if err != nil || s.Workspace != (Workspace{ID: "T123", Name: "Fixture", UserID: "U123"}) {
 		t.Fatalf("browser login: %v", err)
 	}
 	posted, err := c.PostMessage(ctx, s, "D123", "5.000001", "a & b 日本語")
