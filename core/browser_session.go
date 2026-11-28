@@ -12,7 +12,7 @@ var browserCookiePattern = regexp.MustCompile(`^[A-Za-z0-9%._~+/=:-]+$`)
 var errBrowserReauthorize = errors.New("Slack browser session expired or was revoked; run :SlackBufWorkspace")
 
 // LoginBrowser verifies credentials explicitly supplied by the user. Slack
-// does not support this session authentication for third-party OAuth clients.
+// does not document this session authentication for third-party clients.
 func (c *Client) LoginBrowser(ctx context.Context, token, cookie string) (Session, error) {
 	if len(token) > 4096 || len(cookie) > 8192 || !browserTokenPattern.MatchString(token) || !browserCookiePattern.MatchString(cookie) {
 		return Session{}, errors.New("invalid Slack browser session credentials")

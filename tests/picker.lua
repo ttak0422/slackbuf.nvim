@@ -2,7 +2,6 @@ vim.opt.rtp:prepend(vim.env.SLACKBUF_TEST_RTP or vim.fn.getcwd())
 for _, path in ipairs(vim.split(vim.env.TELESCOPE_RTP or "", ":", { trimempty = true })) do
   vim.opt.rtp:prepend(path)
 end
-vim.g.slackbuf_auth = "oauth"
 vim.cmd.runtime("plugin/slackbuf.lua")
 local requests = {}
 vim.fn["slackbuf#notify"] = function(method, args)
@@ -24,8 +23,8 @@ local function matches(picker, n)
   end)
 end
 vim.cmd.SlackBuf()
-local resume = requests[#requests][2][1]
-reply(resume, "logged_in", { id = "T1", name = "Fixture" })
+assert(requests[#requests][1] == "browser_workspaces")
+reply(requests[#requests][2][1], "logged_in", { id = "T1", name = "Fixture" })
 vim.cmd.SlackBufSelect()
 local picker, prompt = current_picker()
 assert(requests[#requests][1] == "conversations")

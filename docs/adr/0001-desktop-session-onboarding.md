@@ -17,13 +17,12 @@ filtering behavior was not established, and an upload with a comment is not
 evidence for how plain text posting behaves.
 
 The goal is to let users choose a workspace they have already signed into,
-without requiring token entry in the normal flow. The public OAuth path is
-still needed for users who prefer a documented API or whose desktop setup
-does not support import.
+without requiring token entry in the normal flow or maintaining two
+authentication implementations.
 
 ## Considered Options
 
-- Keep public user OAuth as the default. It uses a documented API, but still
+- Keep public user OAuth, either as the default or as a migration fallback. It uses a documented API, but still
   requires a Slack app, and no documented posting option was found that
   removes app attribution in the observed case.
 - Ask users to enter a browser session manually. This avoids app registration
@@ -37,20 +36,24 @@ Proposed option: make explicit Slack desktop import the default onboarding
 choice on macOS. The user requests discovery and selects a workspace; SlackBuf
 verifies the selected identity before enabling use. Automatic desktop import
 keeps the imported session in process memory and does not write a second
-credential copy. Keep the documented public OAuth path opt-in through
-`vim.g.slackbuf_auth = "oauth"`, and manual session entry as an explicit
-fallback. Do not silently switch authentication modes after a failure.
+credential copy. Remove the registered-app OAuth flow rather than maintaining
+a staged migration: it adds app setup and does not solve the observed app
+attribution problem. Manual session entry remains explicit and memory-only.
+Do not silently switch authentication modes after a failure.
 
 ### Consequences
 
 - Positive: macOS users with an existing Slack desktop session can select a
-  workspace without creating an app or entering credentials. Public OAuth
-  remains available without reverting the plugin.
+  workspace without creating an app or entering credentials. There is no app
+  manifest, callback listener, or token rotation path to maintain.
 - Negative: desktop import relies on undocumented Slack behavior and the desktop
   client's local storage format. It can break after a client change, when the
   session expires, or when Keychain access is denied. The session is sensitive,
   and this mode does not guarantee event delivery or compatibility with any
   downstream integration. Non-macOS builds do not offer desktop import.
+- Negative: existing registered-app logins no longer work. The new release
+  does not read, migrate, or delete old configuration and credential entries;
+  users reconnect by choosing a workspace again.
 
 ## Implementation Evidence
 

@@ -40,9 +40,6 @@ func TestBrowserSessionLoginAndThreadPost(t *testing.T) {
 	if err != nil || s.Workspace != (Workspace{ID: "T123", Name: "Fixture"}) {
 		t.Fatalf("browser login: %v", err)
 	}
-	if _, err = s.EncodeCredential(); err == nil {
-		t.Fatal("browser session must not be persistable")
-	}
 	posted, err := c.PostMessage(ctx, s, "D123", "5.000001", "a & b 日本語")
 	if err != nil || posted.TS != "5.000002" || calls != 2 {
 		t.Fatalf("post: %v, calls: %d", err, calls)

@@ -35,8 +35,6 @@ To build the binary from source, run `go install ./cmd/slackbuf` with Go 1.26+.
 - On macOS, use Insert-mode `<C-v>` below the divider to attach a copied
   image or file. Attachments appear as numbered labels in the draft. Delete
   a label to remove its attachment. Files are only sent on write.
-  Existing Slack apps need the `files:write` user scope and a fresh
-  `:SlackBufWorkspace` to upload files.
 - `R` refreshes the view. The focused conversation checks for new
   messages without rewriting an active draft. Set
   `vim.g.slackbuf_poll_interval = 0` to turn off automatic refresh.
@@ -46,7 +44,8 @@ To build the binary from source, run `go install ./cmd/slackbuf` with Go 1.26+.
 `:SlackBufWorkspace` opens the workspace picker again. This unofficial
 authentication can stop working after changes to Slack desktop or its API.
 Never put browser credentials in configuration or chat. For memory-only entry, run
-`:SlackBufWorkspace!`. For public OAuth, set `vim.g.slackbuf_auth = "oauth"` before opening SlackBuf.
+`:SlackBufWorkspace!`. The previous Slack app login is no longer supported;
+choose a workspace again after updating.
 
 ## Develop
 

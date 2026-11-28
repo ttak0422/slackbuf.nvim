@@ -93,7 +93,7 @@ func (c *Client) UploadAttachments(ctx context.Context, s Session, channel, root
 	if err != nil {
 		var api apiError
 		var limited rateLimited
-		if (errors.Is(err, ErrReauthorize) || errors.Is(err, errBrowserReauthorize)) || errors.As(err, &limited) {
+		if errors.Is(err, errBrowserReauthorize) || errors.As(err, &limited) {
 			return err
 		}
 		if errors.As(err, &api) {
@@ -132,7 +132,7 @@ func (c *Client) upload(ctx context.Context, s Session, target uploadTarget) (Sh
 	if err != nil {
 		var api apiError
 		if errors.As(err, &api) && api == "missing_scope" {
-			return SharedFile{}, errors.New("add the files:write user scope in Slack app settings, then run :SlackBufWorkspace")
+			return SharedFile{}, errors.New("Slack did not permit uploads with this session; try reconnecting with :SlackBufWorkspace")
 		}
 		return SharedFile{}, err
 	}

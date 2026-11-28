@@ -12,18 +12,8 @@ import (
 )
 
 func TestKeychainCommandKeepsCredentialOffArgvAndRemovesIt(t *testing.T) {
-	t.Run("oauth", func(t *testing.T) { testCredentialRoundTrip(t, false) })
-	t.Run("browser", func(t *testing.T) { testCredentialRoundTrip(t, true) })
-}
-
-func testCredentialRoundTrip(t *testing.T, browser bool) {
-	t.Helper()
-	account, service := "123.456", keychainService
-	session, decodeErr := core.DecodeCredential([]byte(`{"workspace":{"id":"T123"},"access":"xoxp-fixture"}`))
-	if browser {
-		account, service = "browser-T123", "io.github.ttak0422.slackbuf.browser"
-		session, decodeErr = core.DecodeBrowserCredential([]byte(`{"workspace":{"id":"T123"},"access":"xoxc-fixture","cookie":"private-fixture"}`))
-	}
+	account, service := "browser-T123", keychainService
+	session, decodeErr := core.DecodeBrowserCredential([]byte(`{"workspace":{"id":"T123"},"access":"xoxc-fixture","cookie":"private-fixture"}`))
 	if decodeErr != nil {
 		t.Fatal(decodeErr)
 	}
@@ -65,7 +55,7 @@ esac
 			return err
 		}
 		got, err := e.load(ctx)
-		if err != nil || !got.LoggedIn() || got.Workspace.ID != "T123" || got.BrowserSession() != browser {
+		if err != nil || !got.LoggedIn() || got.Workspace.ID != "T123" || !got.BrowserSession() {
 			t.Fatal("saved session not restored", err)
 		}
 		if err := e.remove(ctx); err != nil {
@@ -82,14 +72,25 @@ esac
 	}
 }
 
-func TestSameAppLockRejectsConcurrentRefreshUntilCanceled(t *testing.T) {
+func TestVaultRejectsLegacyAppAccount(t *testing.T) {
+	v := macVault{security: "/nonexistent", lockRoot: t.TempDir()}
+	err := v.withLock(context.Background(), "123.456", func(_ credentialEntry) error {
+		t.Fatal("legacy app credential account was opened")
+		return nil
+	})
+	if err == nil {
+		t.Fatal("legacy app account was accepted")
+	}
+}
+
+func TestSameWorkspaceLockRejectsConcurrentAccessUntilCanceled(t *testing.T) {
 	dir := t.TempDir()
 	v := macVault{security: "/nonexistent", lockRoot: dir}
 	ctx := context.Background()
-	if err := v.withLock(ctx, "123.456", func(_ credentialEntry) error {
+	if err := v.withLock(ctx, "browser-T123", func(_ credentialEntry) error {
 		blocked, cancel := context.WithTimeout(ctx, 60*time.Millisecond)
 		defer cancel()
-		err := v.withLock(blocked, "123.456", func(_ credentialEntry) error { t.Error("second holder acquired lock"); return nil })
+		err := v.withLock(blocked, "browser-T123", func(_ credentialEntry) error { t.Error("second holder acquired lock"); return nil })
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("waiting lock: %v", err)
 		}

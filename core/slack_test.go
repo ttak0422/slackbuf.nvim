@@ -2,111 +2,35 @@ package core
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 )
 
-func TestPKCEAndDMHistory(t *testing.T) {
-	var exchanged atomic.Int32
-	challenge := make(chan string, 1)
-	slack := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/oauth.v2.access":
-			exchanged.Add(1)
-			if err := r.ParseForm(); err != nil {
-				t.Error(err)
-				w.WriteHeader(400)
-				return
-			}
-			sum := sha256.Sum256([]byte(r.Form.Get("code_verifier")))
-			if r.Method != "POST" || r.Form.Get("client_secret") != "" || r.Form.Get("code") != "fixture-code" ||
-				strings.HasPrefix(r.Form.Get("redirect_uri"), "http://127.0.0.1:") == false ||
-				(<-challenge) != base64.RawURLEncoding.EncodeToString(sum[:]) {
-				t.Error("incorrect authorization exchange")
-				w.WriteHeader(400)
-				return
-			}
-			fmt.Fprint(w, `{"ok":true,"team":{"id":"T123"},"authed_user":{"access_token":"xoxe.xoxp-fixture","scope":"im:history,im:read,users:read"}}`)
-		case "/api/conversations.history":
-			if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer xoxe.xoxp-fixture" ||
-				r.URL.Query().Get("channel") != "D123" || r.URL.Query().Get("limit") != "30" {
-				t.Error("incorrect history request")
-				w.WriteHeader(400)
-				return
-			}
-			fmt.Fprint(w, `{"ok":true,"messages":[{"user":"U123","text":"こんにちは\n次の行","ts":"1795831000.000001"}]}`)
-		default:
-			t.Errorf("unexpected route: %s", r.URL.Path)
-			w.WriteHeader(404)
-		}
-	}))
-	defer slack.Close()
-	ln, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	redirect := "http://" + ln.Addr().String() + "/slack/callback"
+var fixtureSession = Session{token: "xoxc-fixture", cookie: "session-fixture"}
+
+func fixtureClient(t *testing.T, serve http.HandlerFunc) *Client {
+	t.Helper()
 	c := New()
-	c.base = slack.URL
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	s, err := c.login(ctx, "123.456", redirect, ln, func(raw string) error {
-		u, err := url.Parse(raw)
-		if err != nil {
-			return err
+	c.http.Transport = uploadTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Scheme != "https" || r.URL.Host != "slack.com" || r.Header.Get("Authorization") != "Bearer "+fixtureSession.token ||
+			r.Header.Get("Cookie") != "d="+fixtureSession.cookie {
+			t.Fatalf("unexpected session request: %s", r.URL)
 		}
-		q := u.Query()
-		if q.Get("user_scope") != userScopes || q.Get("scope") != "" || q.Has("team") ||
-			q.Get("code_challenge_method") != "S256" || q.Get("redirect_uri") != redirect ||
-			u.Path != "/oauth/v2/authorize" {
-			t.Error("incorrect authorization parameters")
-		}
-		challenge <- q.Get("code_challenge")
-		for _, v := range []struct {
-			s      string
-			status int
-		}{{"wrong", 400}, {q.Get("state"), 200}} {
-			res, err := c.http.Get(redirect + "?" + url.Values{"state": {v.s}, "code": {"fixture-code"}}.Encode())
-			if err != nil {
-				return err
-			}
-			res.Body.Close()
-			if res.StatusCode != v.status {
-				t.Errorf("callback status = %d", res.StatusCode)
-			}
-			if v.status == 400 && exchanged.Load() != 0 {
-				t.Error("exchanged invalid state")
-			}
-		}
-		return nil
+		rec := httptest.NewRecorder()
+		serve(rec, r)
+		return rec.Result(), nil
 	})
-	if err != nil || !s.LoggedIn() || s.Workspace.ID != "T123" || exchanged.Load() != 1 {
-		t.Fatalf("login: %v, got %d exchanges", err, exchanged.Load())
-	}
-	msgs, err := c.History(ctx, s, "D123")
-	if err != nil || len(msgs) != 1 || msgs[0].TS != "1795831000.000001" || msgs[0].Text != "こんにちは\n次の行" {
-		t.Fatalf("history: %v %+v", err, msgs)
-	}
-	if _, err := c.History(ctx, s, "U100"); err == nil {
-		t.Fatal("accepted a user ID as a conversation")
-	}
+	return c
 }
 
 func TestRateLimitAndRedirect(t *testing.T) {
 	var hitRedirect atomic.Bool
-	slack := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	c := fixtureClient(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Query().Get("channel") {
 		case "D1":
 			w.Header().Set("Retry-After", "15")
@@ -117,11 +41,8 @@ func TestRateLimitAndRedirect(t *testing.T) {
 			hitRedirect.Store(true)
 			w.WriteHeader(500)
 		}
-	}))
-	defer slack.Close()
-	c := New()
-	c.base = slack.URL
-	s := Session{token: "xoxp-fixture"}
+	})
+	s := fixtureSession
 	for _, v := range []struct{ id, want string }{{"D1", "15s"}, {"D2", "302"}} {
 		_, err := c.History(context.Background(), s, v.id)
 		if err == nil || !strings.Contains(err.Error(), v.want) {
@@ -133,40 +54,9 @@ func TestRateLimitAndRedirect(t *testing.T) {
 	}
 }
 
-func TestInvalidWorkspace(t *testing.T) {
-	slack := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `{"ok":true,"team":{"id":"not-a-workspace"},"authed_user":{"access_token":"xoxp-fixture","scope":"im:history,im:read,users:read"}}`)
-	}))
-	defer slack.Close()
-	ln, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	redirect := "http://" + ln.Addr().String() + "/slack/callback"
-	c := New()
-	c.base = slack.URL
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	session, err := c.login(ctx, "123.456", redirect, ln, func(raw string) error {
-		u, err := url.Parse(raw)
-		if err != nil {
-			return err
-		}
-		res, err := c.http.Get(redirect + "?" + url.Values{"state": {u.Query().Get("state")}, "code": {"fixture-code"}}.Encode())
-		if err != nil {
-			return err
-		}
-		return res.Body.Close()
-	})
-	if err == nil || !strings.Contains(err.Error(), "valid workspace") || session.LoggedIn() {
-		t.Fatalf("invalid workspace did not fail closed: %v", err)
-	}
-}
-
 func TestConversationSelectorData(t *testing.T) {
-	slack := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer xoxp-fixture" {
+	c := fixtureClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer xoxc-fixture" {
 			t.Error("missing user authorization")
 			w.WriteHeader(http.StatusUnauthorized)
 			return
@@ -197,12 +87,9 @@ func TestConversationSelectorData(t *testing.T) {
 			t.Error("unexpected API request")
 			w.WriteHeader(http.StatusNotFound)
 		}
-	}))
-	defer slack.Close()
-	c := New()
-	c.base = slack.URL
+	})
 	var batches []ConversationList
-	list, err := c.StreamConversations(context.Background(), Session{token: "xoxp-fixture"}, func(delta ConversationList) {
+	list, err := c.StreamConversations(context.Background(), fixtureSession, func(delta ConversationList) {
 		batches = append(batches, delta)
 	})
 	if len(batches) != 5 || batches[0].Items[0].ID != "D1" || batches[1].Items[0].ID != "D2" ||
@@ -218,89 +105,10 @@ func TestConversationSelectorData(t *testing.T) {
 	}
 }
 
-func TestExistingDMSessionWithoutChannelScopes(t *testing.T) {
-	slack := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/api/users.conversations" && r.URL.Query().Get("types") == "im":
-			fmt.Fprint(w, `{"ok":true,"channels":[{"id":"D1","is_im":true}]}`)
-		case r.URL.Path == "/api/users.conversations":
-			fmt.Fprint(w, `{"ok":false,"error":"missing_scope"}`)
-		default:
-			t.Errorf("unexpected request: %s", r.URL.Path)
-		}
-	}))
-	defer slack.Close()
-	c := New()
-	c.base = slack.URL
-	list, err := c.Conversations(context.Background(), Session{token: "xoxp-fixture"})
-	if err != nil || len(list.Items) != 1 || list.Items[0].ID != "D1" ||
-		strings.Join(list.MissingScopes, ",") != "channels:read,groups:read" {
-		t.Fatalf("legacy session: %+v %v", list, err)
-	}
-}
-
-func TestAppManifest(t *testing.T) {
-	raw := AppManifest()
-	for _, required := range []string{Redirect, `"pkce_enabled": true`, `"im:history"`, `"im:read"`, `"users:read"`, `"chat:write"`, `"channels:read"`, `"channels:history"`, `"groups:read"`, `"groups:history"`} {
-		if !strings.Contains(raw, required) {
-			t.Errorf("missing %s in manifest", required)
-		}
-	}
-	for _, forbidden := range []string{`"bot"`, `"client_secret"`} {
-		if strings.Contains(raw, forbidden) {
-			t.Errorf("unexpected %s in manifest", forbidden)
-		}
-	}
-}
-
-func TestTokenRotation(t *testing.T) {
-	s := Session{token: "xoxe.xoxp-old", refresh: "xoxe-old", expiresAt: time.Now(), Workspace: Workspace{ID: "T123", Name: "Fixture"}}
-	var nested atomic.Bool
-	slack := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/api/oauth.v2.access" || r.ParseForm() != nil ||
-			r.Form.Get("grant_type") != "refresh_token" || r.Form.Get("client_id") != "123.456" ||
-			r.Form.Get("refresh_token") != "xoxe-old" || r.Form.Get("client_secret") != "" ||
-			r.Form.Get("code_verifier") != "" || r.Header.Get("Authorization") != "" {
-			t.Error("unexpected OAuth refresh request")
-			w.WriteHeader(400)
-			return
-		}
-		if nested.Load() {
-			fmt.Fprint(w, `{"ok":true,"authed_user":{"access_token":"xoxe.xoxp-new","refresh_token":"xoxe-new","expires_in":43200}}`)
-		} else {
-			fmt.Fprint(w, `{"ok":true,"access_token":"xoxe.xoxp-new","refresh_token":"xoxe-new","expires_in":43200,"token_type":"user"}`)
-		}
-	}))
-	defer slack.Close()
-	c := New()
-	c.base = slack.URL
-	if !s.NeedsRefresh(time.Now()) {
-		t.Fatal("expired session needs refresh")
-	}
-	next, err := c.Refresh(context.Background(), "123.456", s)
-	if err != nil || next.token != "xoxe.xoxp-new" || next.refresh != "xoxe-new" ||
-		next.NeedsRefresh(time.Now()) || next.Workspace != s.Workspace {
-		t.Fatal("did not return the expected replacement session", err)
-	}
-	nested.Store(true)
-	wrapped, err := c.Refresh(context.Background(), "123.456", s)
-	if err != nil || wrapped.token != next.token || wrapped.refresh != next.refresh {
-		t.Fatal("did not accept authed_user refresh response", err)
-	}
-	raw, err := next.EncodeCredential()
-	if err != nil {
-		t.Fatal(err)
-	}
-	decoded, err := DecodeCredential(raw)
-	if err != nil || decoded.token != next.token || decoded.refresh != next.refresh || !decoded.expiresAt.Equal(next.expiresAt) {
-		t.Fatal("credential round trip failed", err)
-	}
-}
-
 func TestDMThreadsAndExplicitPost(t *testing.T) {
 	var posts atomic.Int32
-	slack := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer xoxp-fixture" {
+	c := fixtureClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer xoxc-fixture" {
 			t.Error("request did not use the user token")
 		}
 		switch r.URL.Path {
@@ -312,20 +120,18 @@ func TestDMThreadsAndExplicitPost(t *testing.T) {
 			fmt.Fprint(w, `{"ok":true,"messages":[{"text":"reply","ts":"2.000001","thread_ts":"1.000001"}],"response_metadata":{"next_cursor":"page3"}}`)
 		case "/api/chat.postMessage":
 			posts.Add(1)
-			var msg map[string]any
-			if r.Method != "POST" || r.Header.Get("Content-Type") != "application/json" ||
-				json.NewDecoder(r.Body).Decode(&msg) != nil || msg["channel"] != "D1" ||
-				msg["unfurl_links"] != false || msg["unfurl_media"] != false || msg["mrkdwn"] != false {
+			if r.Method != "POST" || r.ParseForm() != nil || r.Form.Get("channel") != "D1" ||
+				r.Form.Get("unfurl_links") != "false" || r.Form.Get("unfurl_media") != "false" || r.Form.Get("mrkdwn") != "false" {
 				t.Error("wrong post request")
 			}
-			switch msg["text"] {
+			switch r.Form.Get("text") {
 			case "返信\n二行目":
-				if msg["thread_ts"] != "1.000001" {
+				if r.Form.Get("thread_ts") != "1.000001" {
 					t.Error("reply lost its thread root")
 				}
 				fmt.Fprint(w, `{"ok":true,"channel":"D1","ts":"3.000001"}`)
 			case "new":
-				if msg["thread_ts"] != nil {
+				if r.Form.Has("thread_ts") {
 					t.Error("top-level message had a thread root")
 				}
 				fmt.Fprint(w, `{"ok":true,"channel":"D1","ts":"4.000001"}`)
@@ -339,11 +145,8 @@ func TestDMThreadsAndExplicitPost(t *testing.T) {
 		default:
 			t.Errorf("unexpected request: %s", r.URL.Path)
 		}
-	}))
-	defer slack.Close()
-	c := New()
-	c.base = slack.URL
-	s := Session{token: "xoxp-fixture"}
+	})
+	s := fixtureSession
 	ctx := context.Background()
 	page, err := c.Thread(ctx, s, "D1", "1.000001", "page2")
 	if err != nil || len(page.Messages) != 1 || page.Cursor != "page3" || page.Messages[0].ThreadTS != "1.000001" {
@@ -355,7 +158,7 @@ func TestDMThreadsAndExplicitPost(t *testing.T) {
 	if got, err := c.Post(ctx, s, "D1", "", "new"); got != "4.000001" || err != nil {
 		t.Fatal("new DM not confirmed:", err)
 	}
-	if _, err := c.Post(ctx, s, "D1", "", "missing"); err == nil || !strings.Contains(err.Error(), "chat:write") || errors.Is(err, ErrPostUncertain) {
+	if _, err := c.Post(ctx, s, "D1", "", "missing"); err == nil || !strings.Contains(err.Error(), "did not permit posting") || errors.Is(err, ErrPostUncertain) {
 		t.Fatalf("missing scope must not be treated as an uncertain send: %v", err)
 	}
 	if _, err := c.Post(ctx, s, "D1", "", "uncertain"); !errors.Is(err, ErrPostUncertain) {
@@ -367,7 +170,7 @@ func TestDMThreadsAndExplicitPost(t *testing.T) {
 }
 
 func TestHistoryPageFallsBackToTimeBoundary(t *testing.T) {
-	slack := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	c := fixtureClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/conversations.history" || r.URL.Query().Get("limit") != "30" ||
 			r.URL.Query().Get("cursor") != "" {
 			t.Error("bad history request")
@@ -380,11 +183,8 @@ func TestHistoryPageFallsBackToTimeBoundary(t *testing.T) {
 			t.Error("wrong older boundary")
 			w.WriteHeader(400)
 		}
-	}))
-	defer slack.Close()
-	c := New()
-	c.base = slack.URL
-	s := Session{token: "xoxp-fixture"}
+	})
+	s := fixtureSession
 	ctx := context.Background()
 	p, err := c.HistoryPage(ctx, s, "D1", "")
 	if err != nil || p.Cursor != "ts:2.000001" {
@@ -399,8 +199,8 @@ func TestHistoryPageFallsBackToTimeBoundary(t *testing.T) {
 func TestChannelHistoryThreadAndPost(t *testing.T) {
 	for _, id := range []string{"C123", "G789"} {
 		t.Run(id, func(t *testing.T) {
-			slack := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Header.Get("Authorization") != "Bearer xoxp-fixture" {
+			c := fixtureClient(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Authorization") != "Bearer xoxc-fixture" {
 					t.Error("channel access must use the authorized user token")
 				}
 				switch r.URL.Path {
@@ -414,24 +214,16 @@ func TestChannelHistoryThreadAndPost(t *testing.T) {
 					}
 					fmt.Fprint(w, `{"ok":true,"messages":[{"text":"message","ts":"1.000001","username":"Buildbot","bot_id":"B123","reactions":[{"name":"white_check_mark","count":2}]}]}`)
 				case "/api/chat.postMessage":
-					var body struct {
-						Channel  string `json:"channel"`
-						ThreadTS string `json:"thread_ts"`
-						Text     string `json:"text"`
-					}
-					if r.Method != "POST" || json.NewDecoder(r.Body).Decode(&body) != nil ||
-						body.Channel != id || body.ThreadTS != "1.000001" || body.Text != "reply" {
+					if r.Method != "POST" || r.ParseForm() != nil ||
+						r.Form.Get("channel") != id || r.Form.Get("thread_ts") != "1.000001" || r.Form.Get("text") != "reply" {
 						t.Error("incorrect channel send target")
 					}
 					fmt.Fprintf(w, `{"ok":true,"channel":%q,"ts":"2.000001","message":{"user":"U123"}}`, id)
 				default:
 					t.Errorf("unexpected request: %s", r.URL.Path)
 				}
-			}))
-			defer slack.Close()
-			c := New()
-			c.base = slack.URL
-			ctx, s := context.Background(), Session{token: "xoxp-fixture"}
+			})
+			ctx, s := context.Background(), fixtureSession
 			if page, err := c.HistoryPage(ctx, s, id, ""); err != nil || len(page.Messages) != 1 || page.Messages[0].BotID != "B123" ||
 				len(page.Messages[0].Reactions) != 1 || page.Messages[0].Reactions[0].Count != 2 {
 				t.Fatalf("channel history: %+v %v", page, err)
@@ -449,7 +241,7 @@ func TestChannelHistoryThreadAndPost(t *testing.T) {
 func TestDeltaUsesOldestForHistoryAndReplies(t *testing.T) {
 	for _, root := range []string{"", "1.000001"} {
 		call := 0
-		slack := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c := fixtureClient(t, func(w http.ResponseWriter, r *http.Request) {
 			call++
 			expectedPath := "/api/conversations.history"
 			if root != "" {
@@ -467,17 +259,14 @@ func TestDeltaUsesOldestForHistoryAndReplies(t *testing.T) {
 				}
 				fmt.Fprint(w, `{"ok":true,"messages":[{"ts":"3.000001","text":"new"}]}`)
 			}
-		}))
-		c := New()
-		c.base = slack.URL
+		})
 		ctx := context.Background()
-		s := Session{token: "xoxp-fixture"}
+		s := fixtureSession
 		first, err := c.DeltaPage(ctx, s, "D1", root, "2.000001", "")
 		if err != nil || first.Cursor != "p2" {
 			t.Fatalf("delta: %+v %v", first, err)
 		}
 		second, err := c.DeltaPage(ctx, s, "D1", root, "2.000001", first.Cursor)
-		slack.Close()
 		if err != nil || second.Cursor != "" || len(second.Messages) != 1 {
 			t.Fatalf("delta continuation: %+v %v", second, err)
 		}

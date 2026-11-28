@@ -1,4 +1,5 @@
 local test_home = vim.fn.tempname()
+vim.fn.mkdir(test_home, "p")
 vim.env.XDG_CONFIG_HOME = vim.fs.joinpath(test_home, "config")
 vim.env.XDG_STATE_HOME = vim.fs.joinpath(test_home, "state")
 vim.api.nvim_create_autocmd("VimLeavePre", {
@@ -9,7 +10,6 @@ vim.api.nvim_create_autocmd("VimLeavePre", {
 })
 vim.opt.rtp:prepend(assert(vim.env.GODA_RTP))
 vim.opt.rtp:prepend(vim.env.SLACKBUF_TEST_RTP or vim.fn.getcwd())
-vim.env.SLACKBUF_CLIENT_ID = nil
 if vim.env.SLACKBUF_TEST_RTP then
   assert(vim.g.slackbuf_confirm_send == false, "dotfiles v3 must configure immediate send")
 end
@@ -55,66 +55,11 @@ end
 vim.ui.open = function()
   error("test must never open an external URL")
 end
-vim.g.slackbuf_auth = "oauth"
 vim.cmd.runtime("plugin/slackbuf.lua")
 vim.cmd.SlackBufSelect()
 assert(vim.wait(5000, function()
   return table.concat(notices, "\n"):find("login first", 1, true) ~= nil
 end))
-local setup_choice
-vim.ui.select = function(items, opts, callback)
-  assert(items[1] == "Create a Slack app from a manifest", vim.inspect(items))
-  assert(opts.prompt == "SlackBuf · Set up browser login")
-  setup_choice = callback
-end
-vim.cmd.SlackBufOpen()
-assert(
-  vim.wait(5000, function()
-    return setup_choice ~= nil
-  end),
-  vim.inspect(notices)
-)
-local original_has = vim.fn.has
-local manifest, opened, setup_input
-vim.fn.has = function(feature)
-  if feature == "clipboard" then
-    return 1
-  end
-  return original_has(feature)
-end
-vim.fn.setreg = function(reg, value)
-  assert(reg == "+")
-  manifest = vim.json.decode(value)
-  return 0
-end
-vim.ui.open = function(url)
-  assert(url == "https://api.slack.com/apps", "unexpected URL")
-  opened = true
-  return true
-end
-vim.ui.input = function(_, callback)
-  setup_input = callback
-end
-setup_choice("Create a Slack app from a manifest", 1)
-assert(opened and setup_input and manifest.oauth_config.pkce_enabled)
-assert(manifest.oauth_config.redirect_urls[1] == "http://localhost:9876/slack/callback")
-assert(vim.deep_equal(manifest.oauth_config.scopes.user, {
-  "im:history",
-  "im:read",
-  "users:read",
-  "chat:write",
-  "channels:read",
-  "channels:history",
-  "groups:read",
-  "groups:history",
-  "files:write",
-}))
-setup_input(nil)
-vim.fn.has = original_has
-vim.fn.setreg = nil
-vim.ui.open = function()
-  error("test must never open an external URL")
-end
 local calls, avatars = {}, {}
 vim.fn["slackbuf#notify"] = function(method, args)
   if method == "cancel_conversations" then
@@ -134,13 +79,6 @@ local function deliver(kind, payload)
   end
   vim.fn["slackbuf#event"](calls[#calls][2][1], kind, payload)
 end
-local posted_input
-vim.ui.input = function(_, callback)
-  posted_input = callback
-end
-vim.ui.select = function(_, _, callback)
-  callback("Use an existing Slack app", 2)
-end
 local original = vim.api.nvim_get_current_buf()
 vim.api.nvim_buf_set_name(original, vim.fs.joinpath(test_home, "original.lua"))
 vim.api.nvim_buf_set_lines(original, 0, -1, false, { "first", "original line", "third" })
@@ -148,15 +86,9 @@ vim.bo[original].modified = false
 vim.api.nvim_win_set_cursor(0, { 2, 3 })
 vim.wo.breakindent = false
 vim.wo.foldmethod, vim.wo.foldenable, vim.wo.foldcolumn = "indent", true, "1"
-vim.cmd.SlackBufSetup()
-assert(calls[#calls][1] == "setup")
-deliver("setup_required", "{}")
-assert(vim.wait(1000, function()
-  return posted_input ~= nil
-end))
-posted_input("123.456")
-assert(calls[#calls][1] == "login" and calls[#calls][2][2] == "123.456")
-assert(require("slackbuf.setup").load() == nil, "do not persist an unverified app ID")
+assert(vim.fn.exists(":SlackBufSetup") == 0)
+vim.cmd.SlackBufOpen()
+assert(calls[#calls][1] == "browser_workspaces" and #calls[#calls][2] == 1)
 local picker
 vim.ui.select = function(items, opts, callback)
   assert(#items == 4 and opts.prompt == "Workspace · Choose a conversation")
@@ -169,10 +101,6 @@ vim.ui.select = function(items, opts, callback)
 end
 deliver("logged_in", { id = "T123", name = "Workspace" })
 assert(calls[#calls][1] == "conversations")
-local config = vim.fs.joinpath(assert(vim.env.XDG_CONFIG_HOME), "slackbuf", "oauth.json")
-local legacy = vim.fs.joinpath(vim.fn.stdpath("state"), "slackbuf", "oauth.json")
-assert(vim.json.decode(vim.fn.readfile(config)[1]).client_id == "123.456")
-assert(vim.uv.fs_stat(legacy) == nil, "new IDs must not be saved in state")
 local items = {
   names = { U1 = "ドット", U2 = "Avery" },
   items = {
@@ -737,21 +665,7 @@ local after_logout = #calls
 picker()
 assert(#calls == after_logout and not vim.api.nvim_buf_is_valid(buf))
 vim.cmd.SlackBuf()
-assert(calls[#calls][1] == "resume" and calls[#calls][2][2] == "123.456", "resume the saved app")
+assert(calls[#calls][1] == "browser_workspaces" and #calls[#calls][2] == 1, "reopen the workspace picker")
 deliver("logged_in", { id = "T123", name = "Workspace" })
-assert(calls[#calls][1] == "conversations", "resumed login must load the home list")
-vim.cmd.SlackBufLogout()
-deliver("logged_out", "")
-assert(vim.fn.delete(config) == 0)
-vim.fn.mkdir(vim.fs.dirname(legacy), "p")
-vim.fn.writefile({ '{"client_id":"111.222"}' }, legacy)
-vim.cmd.SlackBuf()
-assert(calls[#calls][1] == "resume" and calls[#calls][2][2] == "111.222")
-deliver("login_needed", "")
-assert(calls[#calls][1] == "login" and calls[#calls][2][2] == "111.222")
-assert(vim.uv.fs_stat(config) == nil, "do not migrate before verification")
-deliver("logged_in", { id = "T123", name = "Workspace" })
-assert(vim.json.decode(vim.fn.readfile(config)[1]).client_id == "111.222")
-vim.fn.writefile({ '{"client_id":"333.444"}' }, legacy)
-assert(require("slackbuf.setup").load() == "111.222", "config takes precedence over state")
-print("SlackBuf setup, RPC, selector, and Neovim buffer checks passed (no external login)")
+assert(calls[#calls][1] == "conversations", "login must load the home list")
+print("SlackBuf RPC, selector, and Neovim buffer checks passed (no external login)")

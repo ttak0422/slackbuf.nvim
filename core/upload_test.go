@@ -69,12 +69,12 @@ func TestAttachmentUpload(t *testing.T) {
 				default:
 					t.Fatalf("unexpected destination %s", r.URL)
 				}
-				if r.URL.Host == "slack.com" && r.Header.Get("Authorization") != "Bearer xoxp-example" {
+				if r.URL.Host == "slack.com" && r.Header.Get("Authorization") != "Bearer xoxc-example" {
 					t.Fatal("Slack API request missing authentication")
 				}
 				return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(response))}, nil
 			})
-			s := Session{token: "xoxp-example", Workspace: Workspace{ID: "T123"}}
+			s := Session{token: "xoxc-example", cookie: "session-fixture", Workspace: Workspace{ID: "T123"}}
 			err := client.UploadAttachments(context.Background(), s, "D123", "7.000001", "hello <@U123>", []Attachment{{Name: "example.png", Path: file}})
 			wantSteps := map[string]int{"success": 3, "bad_url": 1, "failed_bytes": 2, "uncertain": 3}[mode]
 			if (err == nil) != (mode == "success") || errors.Is(err, ErrPostUncertain) != (mode == "uncertain") || len(steps) != wantSteps {

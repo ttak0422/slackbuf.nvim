@@ -14,7 +14,7 @@ import (
 	"github.com/ttak0422/slackbuf.nvim/core"
 )
 
-const keychainService = "io.github.ttak0422.slackbuf.oauth"
+const keychainService = "io.github.ttak0422.slackbuf.browser"
 
 type macVault struct {
 	security string
@@ -26,8 +26,8 @@ func defaultVault() credentialVault {
 }
 
 func (v macVault) withLock(ctx context.Context, id string, fn func(credentialEntry) error) error {
-	if !core.ValidClientID(id) && !(strings.HasPrefix(id, "browser-") && profileID.MatchString(strings.TrimPrefix(id, "browser-"))) {
-		return errors.New("invalid Slack app Client ID")
+	if !strings.HasPrefix(id, "browser-") || !profileID.MatchString(strings.TrimPrefix(id, "browser-")) {
+		return errors.New("invalid Slack workspace credential")
 	}
 	root := v.lockRoot
 	if root == "" {
@@ -44,11 +44,7 @@ func (v macVault) withLock(ctx context.Context, id string, fn func(credentialEnt
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return errors.New("cannot create the SlackBuf lock directory")
 	}
-	lockName := "oauth-" + id
-	if strings.HasPrefix(id, "browser-") {
-		lockName = id
-	}
-	f, err := os.OpenFile(filepath.Join(root, lockName+".lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
+	f, err := os.OpenFile(filepath.Join(root, id+".lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
 	if err != nil {
 		return errors.New("cannot open the SlackBuf session lock")
 	}
@@ -76,15 +72,8 @@ func (v macVault) withLock(ctx context.Context, id string, fn func(credentialEnt
 
 type macEntry struct{ security, id string }
 
-func (e macEntry) service() string {
-	if strings.HasPrefix(e.id, "browser-") {
-		return "io.github.ttak0422.slackbuf.browser"
-	}
-	return keychainService
-}
-
 func (e macEntry) loadRaw(ctx context.Context) (string, error) {
-	out, err := exec.CommandContext(ctx, e.security, "find-generic-password", "-s", e.service(), "-a", e.id, "-w").Output()
+	out, err := exec.CommandContext(ctx, e.security, "find-generic-password", "-s", keychainService, "-a", e.id, "-w").Output()
 	if err != nil {
 		// errSecItemNotFound (-25300) is exposed as CLI exit code 44.
 		var exit *exec.ExitError
@@ -108,20 +97,11 @@ func (e macEntry) load(ctx context.Context) (core.Session, error) {
 	if err != nil {
 		return core.Session{}, errors.New("invalid SlackBuf Keychain entry")
 	}
-	if e.service() != keychainService {
-		return core.DecodeBrowserCredential(payload)
-	}
-	return core.DecodeCredential(payload)
+	return core.DecodeBrowserCredential(payload)
 }
 
 func (e macEntry) save(ctx context.Context, s core.Session) error {
-	var payload []byte
-	var err error
-	if e.service() == keychainService {
-		payload, err = s.EncodeCredential()
-	} else {
-		payload, err = s.EncodeBrowserCredential()
-	}
+	payload, err := s.EncodeBrowserCredential()
 	if err != nil || len(payload) > 16384 {
 		return errors.New("could not encode SlackBuf credentials")
 	}
@@ -129,7 +109,7 @@ func (e macEntry) save(ctx context.Context, s core.Session) error {
 	// security -i reads the command via a pipe, so credentials are neither
 	// process arguments nor environment variables. All tokens in this command
 	// are fixed strings or restricted to safe ASCII. Never expose CLI output.
-	line := "add-generic-password -U -s " + e.service() + " -a " + e.id + " -w " + value + "\n"
+	line := "add-generic-password -U -s " + keychainService + " -a " + e.id + " -w " + value + "\n"
 	// Apple's interactive reader uses a fixed 4096-byte input buffer.
 	if len(line) >= 4096 {
 		return errors.New("SlackBuf credential exceeds the Keychain CLI input limit")
@@ -148,7 +128,7 @@ func (e macEntry) save(ctx context.Context, s core.Session) error {
 }
 
 func (e macEntry) remove(ctx context.Context) error {
-	err := exec.CommandContext(ctx, e.security, "delete-generic-password", "-s", e.service(), "-a", e.id).Run()
+	err := exec.CommandContext(ctx, e.security, "delete-generic-password", "-s", keychainService, "-a", e.id).Run()
 	if err == nil {
 		return nil
 	}
