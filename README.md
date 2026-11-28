@@ -1,7 +1,7 @@
 # slackbuf.nvim
 
 **In development.** A Neovim Slack client for DMs, channels, and threads,
-using the public Slack Web API.
+with a built-in workspace picker.
 
 ![SlackBuf thread view with a reply draft](assets/slackbuf.png)
 
@@ -22,20 +22,35 @@ To build the binary from source, run `go install ./cmd/slackbuf` with Go 1.26+.
 
 ## Use
 
-- Run `:SlackBuf`. On first use, follow the prompt to create a workspace
-  Slack app from the supplied manifest, enter its public Client ID, and
-  authorize it in your browser. macOS stores tokens in Keychain.
+- On macOS, sign in to Slack desktop, then run `:SlackBuf` → **Discover
+  signed-in Slack desktop workspaces**. Choose a workspace and allow the
+  macOS Keychain prompt if shown. No Slack app registration or token entry is
+  needed. The import reads the desktop session locally and keeps it in memory.
 - `:SlackBuf` toggles the conversation list. Use `Enter` to open a
   conversation or thread, `-` to go back, and `:SlackBufSelect` to
   search conversations (optionally with Telescope).
 - Type below the message divider and use `:w` or `:SlackBufSend` to
   send. To opt out of the prompt, set `vim.g.slackbuf_confirm_send = false`.
   Bulk saves do not send drafts with confirmation off.
+- On macOS, use Insert-mode `<C-v>` below the divider to attach a copied
+  image or file. Attachments appear as numbered labels in the draft. Delete
+  a label to remove its attachment. Files are only sent on write.
+  Existing Slack apps need the `files:write` user scope and a fresh
+  `:SlackBufWorkspace` to upload files.
 - `R` refreshes the view. The focused conversation checks for new
   messages without rewriting an active draft. Set
   `vim.g.slackbuf_poll_interval = 0` to turn off automatic refresh.
 
+### Authentication
+
+`:SlackBufWorkspace` opens the workspace picker again. This unofficial
+authentication can stop working after changes to Slack desktop or its API.
+Never put browser credentials in configuration or chat. For memory-only entry, run
+`:SlackBufWorkspace!`. For public OAuth, set `vim.g.slackbuf_auth = "oauth"` before opening SlackBuf.
+
 ## Develop
+
+See [the architecture decision records](docs/adr) for design rationale.
 
 `nix develop` sets up the local Git hook. Run `prek run --all-files` for
 lint and formatting, or `nix flake check -L` to include Go and Neovim

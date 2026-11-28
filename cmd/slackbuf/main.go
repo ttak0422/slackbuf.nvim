@@ -16,6 +16,8 @@ import (
 // Distributors may set this public OAuth client identifier at build time.
 var oauthClientID string
 
+const browserAccount = "browser-session" // Not an OAuth Keychain account.
+
 func clientID() string {
 	if value := strings.TrimSpace(os.Getenv("SLACKBUF_CLIENT_ID")); value != "" {
 		return value
@@ -37,7 +39,7 @@ type adapter struct {
 }
 
 func (*adapter) Name() string       { return "slackbuf" }
-func (*adapter) ScriptVersion() int { return 9 }
+func (*adapter) ScriptVersion() int { return 14 }
 
 func (a *adapter) reset() string {
 	a.mu.Lock()
@@ -62,6 +64,11 @@ func (a *adapter) Close(_ context.Context) error { a.reset(); return nil }
 func (a *adapter) Handlers() map[string]sdk.Handler {
 	return map[string]sdk.Handler{
 		"login":                a.login,
+		"login_browser":        a.loginBrowser,
+		"browser_workspaces":   a.browserWorkspaces,
+		"desktop_workspaces":   a.desktopWorkspaces,
+		"login_desktop":        a.loginDesktop,
+		"login_profile":        a.loginProfile,
 		"resume":               a.resume,
 		"setup":                a.setup,
 		"history":              a.history,
@@ -91,7 +98,7 @@ func (a *adapter) logout(_ context.Context, h sdk.Host, args []any) (any, error)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		if a.vault != nil && core.ValidClientID(account) {
+		if a.vault != nil && (core.ValidClientID(account) || strings.HasPrefix(account, "browser-T")) {
 			if err := a.vault.withLock(ctx, account, func(entry credentialEntry) error { return entry.remove(ctx) }); err != nil {
 				_ = h.Notify(context.Background(), "slackbuf#event", id, "logout_error", err.Error())
 				return
@@ -166,6 +173,78 @@ func (a *adapter) login(_ context.Context, h sdk.Host, args []any) (any, error) 
 			if saveErr != nil {
 				_ = h.Notify(context.Background(), "slackbuf#event", id, "login_warning", "Signed in, but could not save the session to Keychain.")
 			}
+			_ = h.Notify(context.Background(), "slackbuf#event", id, "logged_in", session.Workspace)
+		}
+	}()
+	return nil, nil
+}
+
+func (a *adapter) loginBrowser(_ context.Context, h sdk.Host, args []any) (any, error) {
+	var id int
+	var token, cookie string
+	var save bool
+	if err := sdk.DecodeArgs(args, &id, &token, &cookie, &save); err != nil {
+		return nil, errors.New("invalid browser login request")
+	}
+	return a.beginBrowserLogin(h, id, func(ctx context.Context) (core.Session, bool, error) {
+		session, err := a.client.LoginBrowser(ctx, token, cookie)
+		if err != nil || !save || a.vault == nil {
+			if err == nil && save && a.vault == nil {
+				_ = h.Notify(ctx, "slackbuf#event", id, "login_warning", "No credential vault is available; this session will not be saved.")
+			}
+			return session, false, err
+		}
+		root, saveErr := profileRoot()
+		if saveErr == nil {
+			saveErr = a.vault.withLock(ctx, profileAccount(session.Workspace.ID), func(entry credentialEntry) error {
+				if err := recordProfile(root, session.Workspace.ID); err != nil {
+					return err
+				}
+				return entry.save(ctx, session)
+			})
+		}
+		if saveErr != nil {
+			_ = h.Notify(ctx, "slackbuf#event", id, "login_warning", "Signed in, but could not save the browser session to Keychain.")
+		}
+		return session, saveErr == nil, nil
+	})
+}
+
+func (a *adapter) beginBrowserLogin(h sdk.Host, id int, connect func(context.Context) (core.Session, bool, error)) (any, error) {
+	a.mu.Lock()
+	if a.stopLogin != nil {
+		a.mu.Unlock()
+		return nil, h.Notify(context.Background(), "slackbuf#event", id, "login_error", "Login is already open")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), browserLoginTimeout)
+	a.stopLogin = cancel
+	if a.stopList != nil {
+		a.stopList()
+		a.listID, a.stopList = 0, nil
+	}
+	a.session, a.account, a.persisted = core.Session{}, browserAccount, false
+	a.generation++
+	generation := a.generation
+	a.mu.Unlock()
+	go func() {
+		defer cancel()
+		session, saved, err := connect(ctx)
+		a.mu.Lock()
+		if generation != a.generation {
+			a.mu.Unlock()
+			return
+		}
+		a.stopLogin = nil
+		if err == nil {
+			a.session = session
+			if saved {
+				a.account = profileAccount(session.Workspace.ID)
+			}
+		}
+		a.mu.Unlock()
+		if err != nil {
+			_ = h.Notify(context.Background(), "slackbuf#event", id, "login_error", err.Error())
+		} else {
 			_ = h.Notify(context.Background(), "slackbuf#event", id, "logged_in", session.Workspace)
 		}
 	}()
@@ -489,19 +568,28 @@ func (a *adapter) avatars(_ context.Context, h sdk.Host, args []any) (any, error
 func (a *adapter) post(_ context.Context, h sdk.Host, args []any) (any, error) {
 	var id int
 	var dm, root, text string
-	if err := sdk.DecodeArgs(args, &id, &dm, &root, &text); err != nil {
+	var files []core.Attachment
+	if err := sdk.DecodeArgs(args, &id, &dm, &root, &text, sdk.Optional(&files)); err != nil {
 		return nil, err
 	}
 	a.mu.Lock()
 	generation := a.generation
 	a.mu.Unlock()
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		timeout := 25 * time.Second
+		if len(files) > 0 {
+			timeout = 2 * time.Minute
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 		session, err := a.resolveSession(ctx, generation)
 		var posted core.Posted
 		if err == nil && a.isCurrent(generation) {
-			posted, err = a.client.PostMessage(ctx, session, dm, root, text)
+			if len(files) > 0 {
+				err = a.client.UploadAttachments(ctx, session, dm, root, text, files)
+			} else {
+				posted, err = a.client.PostMessage(ctx, session, dm, root, text)
+			}
 		}
 		if !a.isCurrent(generation) {
 			return
@@ -512,6 +600,10 @@ func (a *adapter) post(_ context.Context, h sdk.Host, args []any) (any, error) {
 				kind = "post_uncertain"
 			}
 			_ = h.Notify(context.Background(), "slackbuf#event", id, kind, err.Error())
+			return
+		}
+		if len(files) > 0 {
+			_ = h.Notify(context.Background(), "slackbuf#event", id, "attachments_posted", nil)
 			return
 		}
 		_ = h.Notify(context.Background(), "slackbuf#event", id, "posted", posted)

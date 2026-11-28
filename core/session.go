@@ -11,7 +11,7 @@ import (
 )
 
 var refreshPattern = regexp.MustCompile(`^xoxe-[A-Za-z0-9-]+$`)
-var ErrReauthorize = errors.New("Slack authorization expired or was revoked; run :SlackBufLogin")
+var ErrReauthorize = errors.New("Slack authorization expired or was revoked; run :SlackBufWorkspace")
 
 type apiError string
 
@@ -41,6 +41,9 @@ type savedSession struct {
 }
 
 func (s Session) EncodeCredential() ([]byte, error) {
+	if s.cookie != "" {
+		return nil, errors.New("Slack browser sessions are not persisted")
+	}
 	return json.Marshal(savedSession{s.Workspace, s.token, s.refresh, s.expiresAt})
 }
 
@@ -53,6 +56,30 @@ func DecodeCredential(data []byte) (Session, error) {
 		return Session{}, errors.New("invalid SlackBuf credential")
 	}
 	return Session{token: x.Access, refresh: x.Refresh, expiresAt: x.Expires, Workspace: x.Workspace}, nil
+}
+
+// EncodeBrowserCredential is for an explicit OS-vault save only.
+func (s Session) EncodeBrowserCredential() ([]byte, error) {
+	if !s.BrowserSession() || !teamPattern.MatchString(s.Workspace.ID) {
+		return nil, errors.New("invalid browser credential")
+	}
+	return json.Marshal(savedBrowser{Workspace: s.Workspace, Token: s.token, Cookie: s.cookie})
+}
+
+type savedBrowser struct {
+	Workspace Workspace `json:"workspace"`
+	Token     string    `json:"access"`
+	Cookie    string    `json:"cookie"`
+}
+
+func DecodeBrowserCredential(raw []byte) (Session, error) {
+	var x savedBrowser
+	if len(raw) > 16384 || json.Unmarshal(raw, &x) != nil ||
+		!teamPattern.MatchString(x.Workspace.ID) || len(x.Token) > 4096 || len(x.Cookie) > 8192 ||
+		!browserTokenPattern.MatchString(x.Token) || !browserCookiePattern.MatchString(x.Cookie) {
+		return Session{}, errors.New("invalid SlackBuf browser credential")
+	}
+	return Session{token: x.Token, cookie: x.Cookie, Workspace: x.Workspace}, nil
 }
 
 func (s Session) NeedsRefresh(now time.Time) bool {

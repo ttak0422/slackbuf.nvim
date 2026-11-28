@@ -45,7 +45,7 @@ func (c *Client) Avatar(ctx context.Context, s Session, author AvatarAuthor) (Av
 		return Avatar{}, noAvatar
 	}
 	if key == author.User {
-		out, err := c.request(ctx, http.MethodGet, "/api/users.info?"+url.Values{"user": {key}}.Encode(), "", s.token)
+		out, err := c.requestSession(ctx, http.MethodGet, "/api/users.info?"+url.Values{"user": {key}}.Encode(), "", s)
 		if err == nil && out.Member.ID == key && out.Member.Profile.Image48 != "" {
 			if face, err := downloadAvatar(ctx, c.images, out.Member.Profile.Image48); err == nil {
 				return face, nil
@@ -53,7 +53,7 @@ func (c *Client) Avatar(ctx context.Context, s Session, author AvatarAuthor) (Av
 		}
 	}
 	if len(author.Bot) <= 64 && botPattern.MatchString(author.Bot) {
-		out, err := c.request(ctx, http.MethodGet, "/api/bots.info?"+url.Values{"bot": {author.Bot}}.Encode(), "", s.token)
+		out, err := c.requestSession(ctx, http.MethodGet, "/api/bots.info?"+url.Values{"bot": {author.Bot}}.Encode(), "", s)
 		if err == nil && out.Bot.ID == author.Bot {
 			return downloadAvatar(ctx, c.images, out.Bot.Icons.Image48)
 		}

@@ -2,6 +2,7 @@ vim.opt.rtp:prepend(vim.env.SLACKBUF_TEST_RTP or vim.fn.getcwd())
 for _, path in ipairs(vim.split(vim.env.TELESCOPE_RTP or "", ":", { trimempty = true })) do
   vim.opt.rtp:prepend(path)
 end
+vim.g.slackbuf_auth = "oauth"
 vim.cmd.runtime("plugin/slackbuf.lua")
 local requests = {}
 vim.fn["slackbuf#notify"] = function(method, args)

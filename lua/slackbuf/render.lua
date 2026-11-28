@@ -282,6 +282,14 @@ function M.rows(screen, conversation, workspace, names)
         color(span.group, #indent + span.start, #indent + span.finish, span.url)
       end
     end
+    if type(item.files) == "table" then
+      for _, file in ipairs(item.files) do
+        if type(file) == "table" then
+          local name = M.plain(file.title or file.name)
+          add(indent .. "[Attachment: " .. (name ~= "" and name or "File") .. "]", "Special", item)
+        end
+      end
+    end
     if not screen.root and type(item.reply_count) == "number" and item.reply_count > 0 then
       local replies = item.reply_count == 1 and " reply" or " replies"
       add(indent .. "↳ " .. item.reply_count .. replies, "DiagnosticInfo", item)

@@ -19,7 +19,7 @@ import (
 )
 
 const readScopes = "im:history,im:read,users:read"
-const userScopes = readScopes + ",chat:write,channels:read,channels:history,groups:read,groups:history"
+const userScopes = readScopes + ",chat:write,channels:read,channels:history,groups:read,groups:history,files:write"
 const Redirect = "http://localhost:9876/slack/callback"
 
 var clientIDPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+$`)
@@ -43,6 +43,7 @@ type Client struct {
 
 type Session struct {
 	token     string
+	cookie    string // Browser session only; never persisted.
 	refresh   string
 	expiresAt time.Time
 	Workspace Workspace
@@ -89,14 +90,16 @@ type Reaction struct {
 }
 
 type Message struct {
-	BotID     string     `json:"bot_id,omitempty"`
-	Username  string     `json:"username,omitempty"`
-	Reactions []Reaction `json:"reactions,omitempty"`
-	User      string     `json:"user"`
-	Text      string     `json:"text"`
-	TS        string     `json:"ts"`
-	ThreadTS  string     `json:"thread_ts,omitempty"`
-	Replies   int        `json:"reply_count,omitempty"`
+	Files       []SharedFile `json:"files,omitempty"`
+	BotID       string       `json:"bot_id,omitempty"`
+	Username    string       `json:"username,omitempty"`
+	Reactions   []Reaction   `json:"reactions,omitempty"`
+	User        string       `json:"user"`
+	Text        string       `json:"text"`
+	TS          string       `json:"ts"`
+	ThreadTS    string       `json:"thread_ts,omitempty"`
+	Replies     *int         `json:"reply_count,omitempty"`
+	LatestReply string       `json:"latest_reply,omitempty"`
 }
 
 type oauthToken struct {
@@ -107,12 +110,16 @@ type oauthToken struct {
 }
 
 type result struct {
+	UploadURL string       `json:"upload_url"`
+	FileID    string       `json:"file_id"`
+	Files     []SharedFile `json:"files"`
 	oauthToken
 	HasMore  bool           `json:"has_more"`
 	OK       bool           `json:"ok"`
 	Error    string         `json:"error"`
 	User     oauthToken     `json:"authed_user"`
 	Team     Workspace      `json:"team"`
+	AuthUser string         `json:"user_id"`
 	Messages []Message      `json:"messages"`
 	Channel  string         `json:"channel"`
 	TS       string         `json:"ts"`
@@ -285,7 +292,7 @@ func (c *Client) Conversations(ctx context.Context, s Session) (ConversationList
 // StreamConversations emits page deltas before returning the complete snapshot.
 func (c *Client) StreamConversations(ctx context.Context, s Session, emit func(ConversationList)) (ConversationList, error) {
 	if !s.LoggedIn() {
-		return ConversationList{}, errors.New("login first with :SlackBufLogin")
+		return ConversationList{}, errors.New("login first with :SlackBufWorkspace")
 	}
 	list := ConversationList{Items: []Conversation{}}
 	seen, needed := map[string]bool{}, map[string]bool{}
@@ -294,7 +301,7 @@ func (c *Client) StreamConversations(ctx context.Context, s Session, emit func(C
 		{"im", "im:read"}, {"public_channel", "channels:read"}, {"private_channel", "groups:read"},
 	} {
 		q := url.Values{"types": {category.kind}, "limit": {"200"}}
-		err := c.pages(ctx, "/api/users.conversations", q, s.token, func(out result) bool {
+		err := c.pages(ctx, "/api/users.conversations", q, s, func(out result) bool {
 			start := len(list.Items)
 			for _, item := range out.Channels {
 				if item.IsMPIM || item.IsArchived || seen[item.ID] {
@@ -345,7 +352,7 @@ func (c *Client) StreamConversations(ctx context.Context, s Session, emit func(C
 		nameCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		pages := 0
-		_ = c.pages(nameCtx, "/api/users.list", url.Values{"limit": {"200"}}, s.token, func(out result) bool {
+		_ = c.pages(nameCtx, "/api/users.list", url.Values{"limit": {"200"}}, s, func(out result) bool {
 			pages++
 			pageNames := map[string]string{}
 			for _, member := range out.Members {
@@ -381,10 +388,10 @@ func (c *Client) StreamConversations(ctx context.Context, s Session, emit func(C
 	return list, nil
 }
 
-func (c *Client) pages(ctx context.Context, path string, q url.Values, token string, consume func(result) bool) error {
+func (c *Client) pages(ctx context.Context, path string, q url.Values, session Session, consume func(result) bool) error {
 	seen := map[string]bool{}
 	for range 40 {
-		out, err := c.request(ctx, http.MethodGet, path+"?"+q.Encode(), "", token)
+		out, err := c.requestSession(ctx, http.MethodGet, path+"?"+q.Encode(), "", session)
 		if err != nil {
 			return err
 		}
@@ -410,6 +417,14 @@ type rateLimited string
 func (e rateLimited) Error() string { return string(e) }
 
 func (c *Client) requestWithType(ctx context.Context, method, path, body, token, contentType string) (result, error) {
+	return c.requestAuthenticated(ctx, method, path, body, Session{token: token}, contentType)
+}
+
+func (c *Client) requestSession(ctx context.Context, method, path, body string, s Session) (result, error) {
+	return c.requestAuthenticated(ctx, method, path, body, s, "application/x-www-form-urlencoded")
+}
+
+func (c *Client) requestAuthenticated(ctx context.Context, method, path, body string, s Session, contentType string) (result, error) {
 	var out result
 	req, err := http.NewRequestWithContext(ctx, method, c.base+path, strings.NewReader(body))
 	if err != nil {
@@ -418,8 +433,15 @@ func (c *Client) requestWithType(ctx context.Context, method, path, body, token,
 	if method == http.MethodPost {
 		req.Header.Set("Content-Type", contentType)
 	}
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+	if s.token != "" {
+		req.Header.Set("Authorization", "Bearer "+s.token)
+	}
+	if s.cookie != "" {
+		if req.URL.Scheme != "https" || req.URL.Host != "slack.com" || req.URL.User != nil ||
+			!strings.HasPrefix(req.URL.Path, "/api/") {
+			return out, errors.New("refusing to send browser credentials outside Slack")
+		}
+		req.AddCookie(&http.Cookie{Name: "d", Value: s.cookie})
 	}
 	res, err := c.http.Do(req)
 	if err != nil {
@@ -437,16 +459,39 @@ func (c *Client) requestWithType(ctx context.Context, method, path, body, token,
 	}
 	const maxBytes = 2 << 20
 	b, err := io.ReadAll(io.LimitReader(res.Body, maxBytes+1))
-	if err != nil || len(b) > maxBytes || json.Unmarshal(b, &out) != nil {
+	if err != nil || len(b) > maxBytes {
+		return result{}, errors.New("Slack returned an incomplete or invalid response")
+	}
+	if req.URL.Path == "/api/auth.test" {
+		var auth struct {
+			OK     bool   `json:"ok"`
+			Error  string `json:"error"`
+			Team   string `json:"team"`
+			TeamID string `json:"team_id"`
+			UserID string `json:"user_id"`
+			BotID  string `json:"bot_id"`
+		}
+		if json.Unmarshal(b, &auth) != nil {
+			return result{}, errors.New("Slack returned an invalid session check")
+		}
+		out.OK, out.Error = auth.OK, auth.Error
+		out.Team = Workspace{ID: auth.TeamID, Name: auth.Team}
+		if auth.BotID == "" {
+			out.AuthUser = auth.UserID
+		}
+	} else if json.Unmarshal(b, &out) != nil {
 		return result{}, errors.New("Slack returned an incomplete or invalid response")
 	}
 	if !out.OK {
 		if !errorPattern.MatchString(out.Error) {
 			return result{}, errors.New("Slack rejected the request")
 		}
-		if token != "" {
+		if s.token != "" {
 			switch out.Error {
-			case "invalid_auth", "token_revoked", "token_expired", "account_inactive":
+			case "invalid_auth", "token_revoked", "token_expired", "account_inactive", "not_authed":
+				if s.cookie != "" {
+					return result{}, errBrowserReauthorize
+				}
 				return result{}, ErrReauthorize
 			}
 		}

@@ -12,6 +12,8 @@ import (
 	"unicode/utf8"
 )
 
+const threadLimit = 50
+
 var tsPattern = regexp.MustCompile(`^[0-9]{1,16}\.[0-9]{6}$`)
 var ErrPostUncertain = errors.New("delivery is unknown; check Slack before sending again")
 
@@ -39,7 +41,7 @@ func (c *Client) Thread(ctx context.Context, s Session, dm, root, cursor string)
 	if !validConversationID(dm) || !tsPattern.MatchString(root) {
 		return MessagePage{}, errors.New("invalid Slack thread")
 	}
-	q := url.Values{"channel": {dm}, "ts": {root}, "limit": {"50"}}
+	q := url.Values{"channel": {dm}, "ts": {root}, "limit": {fmt.Sprint(threadLimit)}}
 	return c.messagePage(ctx, s, "/api/conversations.replies", q, cursor, "oldest")
 }
 
@@ -59,7 +61,7 @@ func (c *Client) DeltaPage(ctx context.Context, s Session, id, root, oldest, cur
 
 func (c *Client) messagePage(ctx context.Context, s Session, path string, q url.Values, cursor, boundary string) (MessagePage, error) {
 	if !s.LoggedIn() {
-		return MessagePage{}, errors.New("login first with :SlackBufLogin")
+		return MessagePage{}, errors.New("login first with :SlackBufWorkspace")
 	}
 	if len(cursor) > 2048 {
 		return MessagePage{}, errors.New("invalid Slack message cursor")
@@ -72,11 +74,11 @@ func (c *Client) messagePage(ctx context.Context, s Session, path string, q url.
 	} else if cursor != "" {
 		q.Set("cursor", cursor)
 	}
-	out, err := c.request(ctx, http.MethodGet, path+"?"+q.Encode(), "", s.token)
+	out, err := c.requestSession(ctx, http.MethodGet, path+"?"+q.Encode(), "", s)
 	if err != nil {
 		var api apiError
 		if errors.As(err, &api) && api == "missing_scope" && !dmPattern.MatchString(q.Get("channel")) {
-			return MessagePage{}, errors.New("add channels:history for public channels or groups:history for private channels, then run :SlackBufLogin")
+			return MessagePage{}, errors.New("add channels:history for public channels or groups:history for private channels, then run :SlackBufWorkspace")
 		}
 		return MessagePage{}, err
 	}
@@ -84,18 +86,37 @@ func (c *Client) messagePage(ctx context.Context, s Session, path string, q url.
 		out.Messages = []Message{}
 	}
 	next := strings.TrimSpace(out.Metadata.NextCursor)
-	if next == "" && out.HasMore && len(out.Messages) > 0 {
-		// Slack can paginate by timestamp when a response doesn't provide a
-		// cursor. History comes newest first; replies come oldest first.
-		last := out.Messages[len(out.Messages)-1].TS
-		if tsPattern.MatchString(last) {
-			next = timeCursorPrefix + last
+	// Some browser-session replies stop at the requested limit without
+	// either pagination marker. Probe once beyond a full page; an empty
+	// page ends the scan. OAuth follows Slack's documented markers.
+	probeFullThread := s.BrowserSession() && path == "/api/conversations.replies" &&
+		q.Get("limit") == fmt.Sprint(threadLimit) && len(out.Messages) >= threadLimit
+	if next == "" && (out.HasMore || probeFullThread) {
+		// A page may mix older and newer messages. Derive the continuation
+		// from its actual boundary, not the final row in the response.
+		var edge string
+		for _, m := range out.Messages {
+			if !tsPattern.MatchString(m.TS) {
+				continue
+			}
+			if edge == "" || (boundary == "oldest" && tsBefore(edge, m.TS)) ||
+				(boundary == "latest" && tsBefore(m.TS, edge)) {
+				edge = m.TS
+			}
 		}
+		if edge == "" {
+			return MessagePage{}, errors.New("Slack reported an incomplete page without a usable boundary")
+		}
+		next = timeCursorPrefix + edge
 	}
 	if next != "" && (next == cursor || len(next) > 2048) {
 		return MessagePage{}, errors.New("Slack did not advance the message cursor")
 	}
 	return MessagePage{Messages: out.Messages, Cursor: next}, nil
+}
+
+func tsBefore(a, b string) bool {
+	return len(a) < len(b) || (len(a) == len(b) && a < b)
 }
 
 type Posted struct {
@@ -110,7 +131,7 @@ func (c *Client) Post(ctx context.Context, s Session, dm, root, text string) (st
 
 func (c *Client) PostMessage(ctx context.Context, s Session, dm, root, text string) (Posted, error) {
 	if !s.LoggedIn() {
-		return Posted{}, errors.New("login first with :SlackBufLogin")
+		return Posted{}, errors.New("login first with :SlackBufWorkspace")
 	}
 	if !validConversationID(dm) || (root != "" && !tsPattern.MatchString(root)) {
 		return Posted{}, errors.New("invalid Slack destination")
@@ -130,17 +151,26 @@ func (c *Client) PostMessage(ctx context.Context, s Session, dm, root, text stri
 	if err != nil {
 		return Posted{}, errors.New("could not encode Slack message")
 	}
-	out, err := c.requestWithType(ctx, http.MethodPost, "/api/chat.postMessage", string(b), s.token, "application/json")
+	var out result
+	if s.cookie != "" {
+		form := url.Values{"channel": {dm}, "text": {text}, "mrkdwn": {"false"}, "unfurl_links": {"false"}, "unfurl_media": {"false"}}
+		if root != "" {
+			form.Set("thread_ts", root)
+		}
+		out, err = c.requestSession(ctx, http.MethodPost, "/api/chat.postMessage", form.Encode(), s)
+	} else {
+		out, err = c.requestAuthenticated(ctx, http.MethodPost, "/api/chat.postMessage", string(b), s, "application/json")
+	}
 	if err != nil {
 		var api apiError
 		var limited rateLimited
-		if errors.Is(err, ErrReauthorize) || errors.As(err, &limited) {
+		if errors.Is(err, ErrReauthorize) || errors.Is(err, errBrowserReauthorize) || errors.As(err, &limited) {
 			return Posted{}, err
 		}
 		if errors.As(err, &api) {
 			switch api {
 			case "missing_scope":
-				return Posted{}, errors.New("add the chat:write user scope in Slack app settings, then run :SlackBufLogin")
+				return Posted{}, errors.New("add the chat:write user scope in Slack app settings, then run :SlackBufWorkspace")
 			case "not_in_channel", "channel_not_found", "thread_not_found", "is_archived", "no_text",
 				"msg_too_long", "restricted_action", "not_authed", "rate_limited", "ratelimited",
 				"cannot_reply_to_message", "invalid_arguments":
