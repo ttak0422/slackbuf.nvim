@@ -10,13 +10,10 @@ platforms, use OAuth for new connections.
 
 ## Slack OAuth
 
-1. Use an approved Slack app. Enable [PKCE](https://docs.slack.dev/authentication/using-pkce/)
-   and register `http://localhost:9876/slack/callback` as the redirect URL.
-2. Set **user token scopes**: `im:read`, `im:history`, `channels:read`,
-   `channels:history`, `groups:read`, `groups:history`, `users:read`,
-   `chat:write`, and `files:write`. No bot scopes are needed.
-3. Set the public Client ID in `vim.g.slackbuf_oauth_client_id` or
-   `SLACKBUF_OAUTH_CLIENT_ID`. Run `:SlackBuf` to authorize in your browser.
+Set the approved Slack app's public Client ID in
+`vim.g.slackbuf_oauth_client_id` or `SLACKBUF_OAUTH_CLIENT_ID`. Run
+`:SlackBuf`, choose OAuth if prompted, and approve access in your browser.
+SlackBuf handles the redirect automatically. Return to Neovim after approval.
 
 Set `SLACKBUF_AUTH_MODE=oauth` before launching Neovim to disable desktop
 and browser-session authentication in both the editor and the CLI. The
@@ -29,3 +26,11 @@ downstream automations react to an OAuth post.
 
 For either method, SlackBuf refuses to start if HTTP/2 header tracing is
 enabled in `GODEBUG`.
+
+## Registering a Slack app for OAuth
+
+Skip this if you already have an approved app. In your Slack app settings,
+enable [PKCE](https://docs.slack.dev/authentication/using-pkce/) and register
+the redirect URL defined by `OAuthRedirect` in [the OAuth implementation](../core/oauth.go).
+Give the app the user token scopes listed in `OAuthUserScopes`. No bot scopes
+or client secret are needed.
