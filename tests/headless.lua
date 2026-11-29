@@ -117,9 +117,9 @@ local home_items = vim.deepcopy(items)
 home_items.items[#home_items.items + 1] = { id = "D998", kind = "im", name = "Closed conversation", is_open = false }
 deliver("conversations", home_items)
 assert(vim.api.nvim_get_current_line():find("#general", 1, true))
-assert(not table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n"):find("Closed conversation", 1, true))
+assert(table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n"):find("Closed conversation", 1, true))
 assert(vim.bo.buftype == "nofile" and not vim.bo.modifiable and not vim.bo.modified)
-assert_help_keys("Enter", "R", "q")
+assert_help_keys("Enter", "N", "R", "q")
 assert(not picker and same_editor_window(), "login must show the home list, not open a picker")
 vim.cmd.SlackBufSelect()
 deliver("conversations", items)
@@ -631,20 +631,17 @@ for i, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
 end
 use_map("<CR>")
 assert(calls[#calls][1] == "thread" and calls[#calls][2][2] == "C456" and calls[#calls][2][3] == "5.000001")
-deliver(
-  "thread",
-  {
-    cursor = "",
-    messages = {
-      {
-        user = "U1",
-        text = "channel root <https://example.com/thread|日本語リンク>",
-        ts = "5.000001",
-        reply_count = 0,
-      },
+deliver("thread", {
+  cursor = "",
+  messages = {
+    {
+      user = "U1",
+      text = "channel root <https://example.com/thread|日本語リンク>",
+      ts = "5.000001",
+      reply_count = 0,
     },
-  }
-)
+  },
+})
 before_link = #calls
 link_cursor("日本語リンク")
 use_map("<CR>")

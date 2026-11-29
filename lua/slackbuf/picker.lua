@@ -2,7 +2,8 @@ local spinner = require("slackbuf.spinner")
 local M = {}
 
 -- Telescope is optional; the caller keeps a vim.ui.select fallback.
-function M.open(title, rows, label, done)
+function M.open(title, rows, label, done, loading)
+  loading = loading or "Loading conversations…"
   local ok, pickers = pcall(require, "telescope.pickers")
   if not ok then
     return
@@ -42,7 +43,7 @@ function M.open(title, rows, label, done)
   end
   local picker = pickers.new({}, {
     prompt_title = title,
-    results_title = "Loading conversations…",
+    results_title = loading,
     finder = finder(rows),
     sorter = conf.generic_sorter({}),
     previewer = false,
@@ -83,7 +84,7 @@ function M.open(title, rows, label, done)
         picker.results_border:change_title(text)
       end
     end
-    if status == "Loading conversations…" then
+    if status == loading then
       stop_spinner = spinner.start(function()
         return live and prompt and vim.api.nvim_buf_is_loaded(prompt)
       end, function(frame)
@@ -94,7 +95,7 @@ function M.open(title, rows, label, done)
     end
   end
   picker:find()
-  title_for("Loading conversations…")
+  title_for(loading)
   return {
     close = function()
       if not live then

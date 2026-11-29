@@ -114,6 +114,7 @@ func (c *Client) UploadAttachments(ctx context.Context, s Session, channel, root
 			return ErrPostUncertain
 		}
 	}
+	s.observeDM(channel)
 	return nil
 }
 

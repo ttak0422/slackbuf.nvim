@@ -66,9 +66,9 @@ func TestConversationSelectorData(t *testing.T) {
 			switch r.URL.Query().Get("types") {
 			case "im":
 				if r.URL.Query().Get("cursor") == "next" {
-					fmt.Fprint(w, `{"ok":true,"channels":[{"id":"D1","user":"U1","is_im":true},{"id":"D2","user":"U2","is_im":true}]}`)
+					fmt.Fprint(w, `{"ok":true,"channels":[{"id":"D1","user":"U1","is_im":true,"latest":{"ts":"1.000001"}},{"id":"D2","user":"U2","is_im":true,"is_open":false,"last_read":"2.000001"}]}`)
 				} else {
-					fmt.Fprint(w, `{"ok":true,"channels":[{"id":"D1","user":"U1","is_im":true},{"id":"C1","is_im":false}],"response_metadata":{"next_cursor":"next"}}`)
+					fmt.Fprint(w, `{"ok":true,"channels":[{"id":"D1","user":"U1","is_im":true,"latest":{"ts":"1.000001"}},{"id":"C1","is_im":false},{"id":"D9","user":"U9","is_im":true,"is_open":true,"latest":null},{"id":"D0","user":"U0","is_im":true}],"response_metadata":{"next_cursor":"next"}}`)
 				}
 			case "public_channel":
 				if r.URL.Query().Get("cursor") == "public-next" {

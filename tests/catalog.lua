@@ -12,7 +12,7 @@ local rows = catalog.rows(data)
 assert(#rows == 3 and rows[2].name == "Avery" and dm.name == nil, "name enrichment must not mutate cached records")
 local lines, items, _sections, _ranges, selected_row = render.home("Workspace", rows, "Loading…", "D1")
 assert(items[selected_row].id == "D1" and lines[selected_row] == "  Avery")
-assert(not table.concat(lines, "\n"):find("Inactive", 1, true), "closed DM must stay searchable but not appear on Home")
+assert(table.concat(lines, "\n"):find("Inactive", 1, true), "the activity-filtered catalog can include closed DMs")
 assert(lines[4] == "Loading…")
 
 catalog.merge(data, { items = { channel } }, true)

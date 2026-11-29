@@ -29,7 +29,7 @@ type adapter struct {
 }
 
 func (*adapter) Name() string       { return "slackbuf" }
-func (*adapter) ScriptVersion() int { return 18 }
+func (*adapter) ScriptVersion() int { return 19 }
 
 func (a *adapter) reset() string {
 	a.mu.Lock()
@@ -64,6 +64,8 @@ func (a *adapter) Handlers() map[string]sdk.Handler {
 		"thread":               a.thread,
 		"post":                 a.post,
 		"conversations":        a.conversations,
+		"dm_people":            a.dmPeople,
+		"open_dm":              a.openDM,
 		"cancel_conversations": a.cancelConversations,
 		"logout":               a.logout,
 	}
@@ -223,12 +225,70 @@ func (a *adapter) cancelConversations(_ context.Context, _ sdk.Host, args []any)
 	return nil, nil
 }
 
+type streamCatalog func(context.Context, core.Session, func(core.ConversationList)) (core.ConversationList, error)
+
 func (a *adapter) conversations(_ context.Context, h sdk.Host, args []any) (any, error) {
+	return a.catalog(h, args, 20*time.Second, a.client.StreamConversations, false)
+}
+
+func (a *adapter) dmPeople(_ context.Context, h sdk.Host, args []any) (any, error) {
+	return a.catalog(h, args, 3*time.Minute, a.client.StreamPeople, true)
+}
+
+func (a *adapter) catalog(h sdk.Host, args []any, timeout time.Duration, stream streamCatalog, pagesOnly bool) (any, error) {
 	var id int
 	if err := sdk.DecodeArgs(args, &id); err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	return a.browse(id, timeout, func(ctx context.Context, session core.Session, err error, active func() bool) {
+		var list core.ConversationList
+		if err == nil {
+			list, err = stream(ctx, session, func(delta core.ConversationList) {
+				if active() {
+					_ = h.Notify(context.Background(), "slackbuf#event", id, "conversations_page", delta)
+				}
+			})
+		}
+		if !active() {
+			return
+		}
+		if err != nil {
+			_ = h.Notify(context.Background(), "slackbuf#event", id, "conversations_error", err.Error())
+		} else {
+			if pagesOnly {
+				// Directory pages are already delivered; never resend a huge
+				// workspace in a single RPC frame.
+				list = core.ConversationList{Items: []core.Conversation{}}
+			}
+			_ = h.Notify(context.Background(), "slackbuf#event", id, "conversations", list)
+		}
+	})
+}
+
+func (a *adapter) openDM(_ context.Context, h sdk.Host, args []any) (any, error) {
+	var id int
+	var user string
+	if err := sdk.DecodeArgs(args, &id, &user); err != nil {
+		return nil, err
+	}
+	return a.browse(id, 15*time.Second, func(ctx context.Context, session core.Session, err error, active func() bool) {
+		var dm core.Conversation
+		if err == nil {
+			dm, err = a.client.OpenDM(ctx, session, user)
+		}
+		if !active() {
+			return
+		}
+		if err != nil {
+			_ = h.Notify(context.Background(), "slackbuf#event", id, "dm_open_error", err.Error())
+		} else {
+			_ = h.Notify(context.Background(), "slackbuf#event", id, "dm_opened", dm)
+		}
+	})
+}
+
+func (a *adapter) browse(id int, timeout time.Duration, run func(context.Context, core.Session, error, func() bool)) (any, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	a.mu.Lock()
 	if a.lists == nil {
 		a.lists = make(map[int]*listRequest)
@@ -236,7 +296,7 @@ func (a *adapter) conversations(_ context.Context, h sdk.Host, args []any) (any,
 	if a.lists[id] != nil {
 		a.mu.Unlock()
 		cancel()
-		return nil, errors.New("duplicate Slack conversation request ID")
+		return nil, errors.New("duplicate Slack browsing request ID")
 	}
 	generation := a.generation
 	request := &listRequest{cancel: cancel}
@@ -257,22 +317,7 @@ func (a *adapter) conversations(_ context.Context, h sdk.Host, args []any) (any,
 			return generation == a.generation && a.lists[id] == request
 		}
 		session, err := a.resolveSession(generation)
-		var list core.ConversationList
-		if err == nil {
-			list, err = a.client.StreamConversations(ctx, session, func(delta core.ConversationList) {
-				if active() {
-					_ = h.Notify(context.Background(), "slackbuf#event", id, "conversations_page", delta)
-				}
-			})
-		}
-		if !active() {
-			return
-		}
-		if err != nil {
-			_ = h.Notify(context.Background(), "slackbuf#event", id, "conversations_error", err.Error())
-		} else {
-			_ = h.Notify(context.Background(), "slackbuf#event", id, "conversations", list)
-		}
+		run(ctx, session, err, active)
 	}()
 	return nil, nil
 }

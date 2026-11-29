@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -111,6 +112,9 @@ func (c *Client) messagePage(ctx context.Context, s Session, path string, q url.
 	if next != "" && (next == cursor || len(next) > 2048) {
 		return MessagePage{}, errors.New("Slack did not advance the message cursor")
 	}
+	if len(out.Messages) > 0 {
+		s.observeDM(q.Get("channel"))
+	}
 	return MessagePage{Messages: out.Messages, Cursor: next}, nil
 }
 
@@ -162,9 +166,11 @@ func (c *Client) PostMessage(ctx context.Context, s Session, dm, root, text stri
 		}
 		return Posted{}, fmt.Errorf("%w (%v)", ErrPostUncertain, err)
 	}
-	if out.Channel != dm || !tsPattern.MatchString(out.TS) {
+	var channel string
+	if json.Unmarshal(out.Channel, &channel) != nil || channel != dm || !tsPattern.MatchString(out.TS) {
 		return Posted{}, ErrPostUncertain
 	}
+	s.observeDM(dm)
 	posted := Posted{TS: out.TS}
 	if userPattern.MatchString(out.Posted.User) {
 		posted.User = out.Posted.User

@@ -24,6 +24,13 @@ end
 function M.label(conversation)
   local name = M.plain(conversation.name)
   local id = M.plain(conversation.id)
+  if conversation.kind == "person" then
+    local handle = M.plain(conversation.handle)
+    if name ~= "" and handle ~= "" and name ~= handle then
+      return name .. " (@" .. handle .. ")"
+    end
+    return name == "" and id or name
+  end
   if conversation.kind ~= "im" then
     local marker = conversation.kind == "private_channel" and " (private)" or ""
     return "#" .. (name == "" and id or name) .. marker
@@ -145,6 +152,7 @@ function M.help(screen)
   local actions = {}
   if screen.home then
     actions[#actions + 1] = { "Enter", "Open" }
+    actions[#actions + 1] = { "N", "New DM" }
   else
     actions[#actions + 1] = { "Enter", screen.root and "Link" or "Thread / Link" }
   end
@@ -182,7 +190,7 @@ function M.home(workspace, rows, status, selected)
     local count = 0
     for _, candidate in ipairs(rows) do
       local dm = candidate.kind == "im"
-      if dm == section[2] and (not dm or candidate.is_open ~= false) then
+      if dm == section[2] then
         count = count + 1
         lines[#lines + 1] = "  " .. M.label(candidate)
         items[#lines] = candidate
