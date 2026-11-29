@@ -195,17 +195,30 @@ local function session_can_change()
   return true
 end
 
-local function login_manual(origin)
+local function auth_mode()
+  local env = vim.env.SLACKBUF_AUTH_MODE
+  if env ~= nil and env ~= "" then
+    return env
+  end
+  return vim.g.slackbuf_auth_mode or "both"
+end
+
+local function oauth_client_id()
+  return vim.g.slackbuf_oauth_client_id or vim.env.SLACKBUF_OAUTH_CLIENT_ID
+end
+
+local function login_oauth(origin)
+  local mode = auth_mode()
+  if mode ~= "oauth" and mode ~= "both" then
+    tell("OAuth is disabled for this SlackBuf profile", vim.log.levels.WARN)
+    return
+  end
   if not session_can_change() or logout_id or login_id then
     return
   end
-  -- Do not accept secrets as Ex command arguments.
-  local ok, token = pcall(vim.fn.inputsecret, "Slack browser token: ")
-  if not ok or token == "" then
-    return
-  end
-  local cookie_ok, cookie = pcall(vim.fn.inputsecret, "Slack browser session cookie: ")
-  if not cookie_ok or cookie == "" then
+  local client = oauth_client_id()
+  if type(client) ~= "string" or #client > 80 or not client:match("^%d+%.%d+$") then
+    tell("Set vim.g.slackbuf_oauth_client_id to the public Slack app Client ID", vim.log.levels.ERROR)
     return
   end
   local pane = pane_for(origin)
@@ -214,16 +227,20 @@ local function login_manual(origin)
   end
   origin = pane_origin(pane, origin)
   clear_view()
-  login_id = next_id()
-  login_origin = origin
-  if not send("login_browser", { login_id, token, cookie }) then
+  login_id, login_origin = next_id(), origin
+  if not send("login_oauth", { login_id, client }) then
     login_id, login_origin = nil, nil
   end
 end
 
-function M.workspace(manual, origin)
-  if manual then
-    login_manual(origin)
+function M.workspace(origin)
+  local mode = auth_mode()
+  if mode == "oauth" then
+    login_oauth(origin)
+    return
+  end
+  if mode ~= "both" and mode ~= "session" then
+    tell("SlackBuf auth mode must be both, oauth or session", vim.log.levels.ERROR)
     return
   end
   if not session_can_change() or logout_id or login_id then
@@ -254,11 +271,22 @@ local function choose_browser_workspace(id, rows, desktop)
     end
   end
   if not desktop then
+    if auth_mode() == "both" and oauth_client_id() then
+      choices[#choices + 1] = { label = "Authorize with official Slack OAuth", oauth = true }
+    end
     if vim.fn.has("mac") == 1 then
       choices[#choices + 1] = { label = "Discover signed-in Slack desktop workspaces", discover = true }
-    else
-      choices[#choices + 1] = { label = "Sign in for this session only", manual = true }
     end
+  end
+  if #choices == 0 then
+    login_id, login_origin = nil, nil
+    local message = desktop and "No signed-in Slack desktop workspaces found"
+      or "No saved Slack workspaces. Desktop session discovery requires macOS"
+    if not desktop and auth_mode() == "both" then
+      message = message .. "; configure Slack OAuth to connect"
+    end
+    tell(message, vim.log.levels.WARN)
+    return
   end
   vim.ui.select(choices, {
     prompt = "SlackBuf · Choose a workspace",
@@ -279,8 +307,8 @@ local function choose_browser_workspace(id, rows, desktop)
       if not send("desktop_workspaces", { login_id }) then
         login_id, login_origin = nil, nil
       end
-    elseif choice.manual then
-      login_manual(origin)
+    elseif choice.oauth then
+      login_oauth(origin)
     elseif choice.team then
       if not session_can_change() then
         return
@@ -502,6 +530,23 @@ function M.event(id, kind, payload)
       tell("Local Slack session cleared")
     end
   elseif id == login_id then
+    if kind == "oauth_url" then
+      vim.schedule(function()
+        if id ~= login_id then
+          return
+        end
+        local valid = type(payload) == "string" and vim.startswith(payload, "https://slack.com/oauth/v2/authorize?")
+        local ok, proc = false, nil
+        if valid then
+          ok, proc = pcall(vim.ui.open, payload)
+        end
+        if not ok or not proc then
+          M.logout()
+          tell("Could not open Slack authorization in the browser", vim.log.levels.ERROR)
+        end
+      end)
+      return
+    end
     if (kind == "browser_workspaces" or kind == "desktop_workspaces") and type(payload) == "table" then
       vim.schedule(function()
         if login_id == id then

@@ -19,6 +19,7 @@ type listRequest struct{ cancel context.CancelFunc }
 type adapter struct {
 	client     *core.Client
 	vault      credentialVault
+	authMode   string
 	account    string
 	mu         sync.Mutex
 	session    core.Session
@@ -28,7 +29,7 @@ type adapter struct {
 }
 
 func (*adapter) Name() string       { return "slackbuf" }
-func (*adapter) ScriptVersion() int { return 16 }
+func (*adapter) ScriptVersion() int { return 18 }
 
 func (a *adapter) reset() string {
 	a.mu.Lock()
@@ -51,8 +52,8 @@ func (a *adapter) reset() string {
 func (a *adapter) Close(_ context.Context) error { a.reset(); return nil }
 
 func (a *adapter) Handlers() map[string]sdk.Handler {
-	return map[string]sdk.Handler{
-		"login_browser":        a.loginBrowser,
+	handlers := map[string]sdk.Handler{
+		"login_oauth":          a.loginOAuth,
 		"browser_workspaces":   a.browserWorkspaces,
 		"desktop_workspaces":   a.desktopWorkspaces,
 		"login_desktop":        a.loginDesktop,
@@ -66,6 +67,15 @@ func (a *adapter) Handlers() map[string]sdk.Handler {
 		"cancel_conversations": a.cancelConversations,
 		"logout":               a.logout,
 	}
+	// Environment policy applies in the Go process as well as the picker.
+	if a.authMode == "oauth" {
+		for _, method := range []string{"browser_workspaces", "desktop_workspaces", "login_desktop", "login_profile"} {
+			delete(handlers, method)
+		}
+	} else if a.authMode == "session" {
+		delete(handlers, "login_oauth")
+	}
+	return handlers
 }
 
 func (a *adapter) logout(_ context.Context, h sdk.Host, args []any) (any, error) {
@@ -93,25 +103,31 @@ func (a *adapter) logout(_ context.Context, h sdk.Host, args []any) (any, error)
 	return nil, nil
 }
 
-func (a *adapter) loginBrowser(_ context.Context, h sdk.Host, args []any) (any, error) {
+func (a *adapter) loginOAuth(_ context.Context, h sdk.Host, args []any) (any, error) {
 	var id int
-	var token, cookie string
-	if err := sdk.DecodeArgs(args, &id, &token, &cookie); err != nil {
-		return nil, errors.New("invalid browser login request")
+	var clientID string
+	if err := sdk.DecodeArgs(args, &id, &clientID); err != nil || !core.ValidOAuthClientID(clientID) {
+		return nil, h.Notify(context.Background(), "slackbuf#event", id, "login_error", "Set the public Slack app client ID before authorizing")
 	}
-	return a.beginBrowserLogin(h, id, func(ctx context.Context) (core.Session, bool, error) {
-		session, err := a.client.LoginBrowser(ctx, token, cookie)
-		return session, false, err
+	return a.beginLogin(h, id, 3*time.Minute, func(ctx context.Context) (core.Session, bool, error) {
+		s, err := a.client.LoginOAuth(ctx, clientID, func(authorizationURL string) error {
+			return h.Notify(ctx, "slackbuf#event", id, "oauth_url", authorizationURL)
+		})
+		return s, false, err
 	})
 }
 
 func (a *adapter) beginBrowserLogin(h sdk.Host, id int, connect func(context.Context) (core.Session, bool, error)) (any, error) {
+	return a.beginLogin(h, id, browserLoginTimeout, connect)
+}
+
+func (a *adapter) beginLogin(h sdk.Host, id int, timeout time.Duration, connect func(context.Context) (core.Session, bool, error)) (any, error) {
 	a.mu.Lock()
 	if a.stopLogin != nil {
 		a.mu.Unlock()
 		return nil, h.Notify(context.Background(), "slackbuf#event", id, "login_error", "Login is already open")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), browserLoginTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	a.stopLogin = cancel
 	for _, request := range a.lists {
 		request.cancel()
@@ -425,5 +441,14 @@ func main() {
 		fmt.Fprintln(os.Stderr, "slackbuf: disable GODEBUG HTTP/2 header tracing and restart Neovim")
 		os.Exit(1)
 	}
-	host.Main(&adapter{client: core.New(), vault: defaultVault()})
+	mode := os.Getenv("SLACKBUF_AUTH_MODE")
+	if mode != "" && mode != "both" && mode != "oauth" && mode != "session" {
+		fmt.Fprintln(os.Stderr, "slackbuf: SLACKBUF_AUTH_MODE must be both, oauth or session")
+		os.Exit(1)
+	}
+	var vault credentialVault
+	if mode != "oauth" {
+		vault = defaultVault()
+	}
+	host.Main(&adapter{client: core.New(), vault: vault, authMode: mode})
 }

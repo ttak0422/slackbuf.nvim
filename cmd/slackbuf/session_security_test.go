@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"os"
 	"os/exec"
 	"strings"
@@ -23,10 +22,26 @@ func TestTracingBlocksSessionHost(t *testing.T) {
 	}
 }
 
-func TestManualLoginRejectsPersistenceFlag(t *testing.T) {
-	a := adapter{}
-	_, err := a.loginBrowser(context.Background(), nil, []any{int64(1), "xoxc-fixture", "cookie-fixture", true})
-	if err == nil || err.Error() != "invalid browser login request" {
-		t.Fatal("unexpected login result", err)
+func TestManualSessionRPCIsNotRegistered(t *testing.T) {
+	for _, mode := range []string{"both", "session", "oauth"} {
+		if _, exists := (&adapter{authMode: mode}).Handlers()["login_browser"]; exists {
+			t.Fatalf("%s mode registered the manual session handler", mode)
+		}
+	}
+}
+
+func TestOAuthOnlyDoesNotRegisterSessionRPCs(t *testing.T) {
+	oauth := (&adapter{authMode: "oauth"}).Handlers()
+	for _, name := range []string{"browser_workspaces", "desktop_workspaces", "login_desktop", "login_profile"} {
+		if _, exists := oauth[name]; exists {
+			t.Fatalf("OAuth-only mode registered %s", name)
+		}
+	}
+	if oauth["login_oauth"] == nil || oauth["post"] == nil {
+		t.Fatal("missing official OAuth handlers")
+	}
+	session := (&adapter{authMode: "session"}).Handlers()
+	if session["login_oauth"] != nil || session["login_desktop"] == nil {
+		t.Fatal("session-only mode offered the wrong authentication methods")
 	}
 }

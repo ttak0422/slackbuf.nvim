@@ -22,10 +22,6 @@ To build the binary from source, run `go install ./cmd/slackbuf` with Go 1.26+.
 
 ## Use
 
-- On macOS, sign in to Slack desktop, then run `:SlackBuf` → **Discover
-  signed-in Slack desktop workspaces**. Choose a workspace and allow the
-  macOS Keychain prompt if shown. No Slack app registration or token entry is
-  needed. The import reads the desktop session locally and keeps it in memory.
 - `:SlackBuf` toggles SlackBuf in the current window. Run it in another
   window to open an independent conversation or thread. Use `Enter` to open a
   conversation, thread, or link under the cursor. Use `-` to go back and
@@ -49,18 +45,10 @@ require("slackbuf").setup({ reactions = { ["+1"] = "👍", team_stamp = "★" } 
 
 ### Authentication
 
-`:SlackBufWorkspace` opens the workspace picker again. This unofficial
-authentication can stop working after changes to Slack desktop or its API.
-Never put browser credentials in configuration or chat. For memory-only entry, run
-`:SlackBufWorkspace!`. The previous Slack app login is no longer supported;
-choose a workspace again after updating.
-
-On macOS the desktop picker shows the installation for each workspace. After
-connecting, the workspace title includes the user ID verified by Slack.
-Previously saved browser sessions appear by workspace ID. Selecting one reads
-its Keychain entry; logging out of that session removes the entry.
-SlackBuf exits at startup when Go HTTP/2 header tracing is enabled. Disable
-the HTTP/2 debug setting in `GODEBUG` and restart Neovim to connect.
+Run `:SlackBuf` to connect. Choose a signed-in Slack desktop workspace on
+macOS, or use Slack’s supported OAuth flow with an approved app. Set
+`vim.g.slackbuf_auth_mode` to `"session"`, `"oauth"`, or `"both"` (default).
+See [authentication setup](docs/authentication.md).
 
 ## Develop
 

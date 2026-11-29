@@ -147,7 +147,7 @@ func (c *Client) PostMessage(ctx context.Context, s Session, dm, root, text stri
 	if err != nil {
 		var api apiError
 		var limited rateLimited
-		if errors.Is(err, errBrowserReauthorize) || errors.As(err, &limited) {
+		if errors.Is(err, errBrowserReauthorize) || errors.Is(err, errOAuthReauthorize) || errors.As(err, &limited) {
 			return Posted{}, err
 		}
 		if errors.As(err, &api) {
