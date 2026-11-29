@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -31,10 +32,11 @@ type Client struct {
 }
 
 type Session struct {
-	token     string
-	cookie    string
-	oauth     *oauthSession
-	Workspace Workspace
+	token      string
+	cookie     string
+	oauth      *oauthSession
+	dmActivity *sync.Map
+	Workspace  Workspace
 }
 
 type Workspace struct {
@@ -44,17 +46,24 @@ type Workspace struct {
 }
 
 type Conversation struct {
-	ID         string `json:"id"`
-	User       string `json:"user,omitempty"`
-	Name       string `json:"name,omitempty"`
-	Kind       string `json:"kind"`
-	IsIM       bool   `json:"is_im,omitempty"`
-	IsOpen     *bool  `json:"is_open,omitempty"`
-	IsMPIM     bool   `json:"is_mpim,omitempty"`
-	IsChannel  bool   `json:"is_channel,omitempty"`
-	IsGroup    bool   `json:"is_group,omitempty"`
-	IsPrivate  bool   `json:"is_private,omitempty"`
-	IsArchived bool   `json:"is_archived,omitempty"`
+	ID            string          `json:"id"`
+	User          string          `json:"user,omitempty"`
+	Name          string          `json:"name,omitempty"`
+	Handle        string          `json:"handle,omitempty"`
+	Kind          string          `json:"kind"`
+	IsIM          bool            `json:"is_im,omitempty"`
+	IsOpen        *bool           `json:"is_open,omitempty"`
+	Latest        json.RawMessage `json:"latest,omitempty"`
+	LastRead      string          `json:"last_read,omitempty"`
+	Unread        *int            `json:"unread_count,omitempty"`
+	UnreadDisplay *int            `json:"unread_count_display,omitempty"`
+	IsMember      *bool           `json:"is_member,omitempty"`
+	HasUnread     bool            `json:"has_unread,omitempty"`
+	IsMPIM        bool            `json:"is_mpim,omitempty"`
+	IsChannel     bool            `json:"is_channel,omitempty"`
+	IsGroup       bool            `json:"is_group,omitempty"`
+	IsPrivate     bool            `json:"is_private,omitempty"`
+	IsArchived    bool            `json:"is_archived,omitempty"`
 }
 
 type ConversationList struct {
@@ -66,6 +75,7 @@ type Member struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	RealName string `json:"real_name"`
+	Deleted  bool   `json:"deleted"`
 	Profile  struct {
 		DisplayName string `json:"display_name"`
 		Image48     string `json:"image_48"`
@@ -91,21 +101,21 @@ type Message struct {
 }
 
 type result struct {
-	UploadURL string         `json:"upload_url"`
-	FileID    string         `json:"file_id"`
-	Files     []SharedFile   `json:"files"`
-	HasMore   bool           `json:"has_more"`
-	OK        bool           `json:"ok"`
-	Error     string         `json:"error"`
-	Team      Workspace      `json:"team"`
-	AuthUser  string         `json:"user_id"`
-	Messages  []Message      `json:"messages"`
-	Channel   string         `json:"channel"`
-	TS        string         `json:"ts"`
-	Posted    Posted         `json:"message"`
-	Channels  []Conversation `json:"channels"`
-	Members   []Member       `json:"members"`
-	Member    Member         `json:"user"`
+	UploadURL string          `json:"upload_url"`
+	FileID    string          `json:"file_id"`
+	Files     []SharedFile    `json:"files"`
+	HasMore   bool            `json:"has_more"`
+	OK        bool            `json:"ok"`
+	Error     string          `json:"error"`
+	Team      Workspace       `json:"team"`
+	AuthUser  string          `json:"user_id"`
+	Messages  []Message       `json:"messages"`
+	Channel   json.RawMessage `json:"channel"`
+	TS        string          `json:"ts"`
+	Posted    Posted          `json:"message"`
+	Channels  []Conversation  `json:"channels"`
+	Members   []Member        `json:"members"`
+	Member    Member          `json:"user"`
 	Bot       struct {
 		ID    string `json:"id"`
 		Icons struct {
@@ -136,6 +146,16 @@ func (c *Client) Conversations(ctx context.Context, s Session) (ConversationList
 
 // StreamConversations emits page deltas before returning the complete snapshot.
 func (c *Client) StreamConversations(ctx context.Context, s Session, emit func(ConversationList)) (ConversationList, error) {
+	return c.streamConversations(ctx, s, emit, false)
+}
+
+// StreamAllConversations provides an explicit recovery path for known DMs
+// when Slack's directory or conversation activity metadata is incomplete.
+func (c *Client) StreamAllConversations(ctx context.Context, s Session, emit func(ConversationList)) (ConversationList, error) {
+	return c.streamConversations(ctx, s, emit, true)
+}
+
+func (c *Client) streamConversations(ctx context.Context, s Session, emit func(ConversationList), includeUnverified bool) (ConversationList, error) {
 	if !s.LoggedIn() {
 		return ConversationList{}, errors.New("login first with :SlackBufWorkspace")
 	}
@@ -150,9 +170,14 @@ func (c *Client) StreamConversations(ctx context.Context, s Session, emit func(C
 				if item.IsMPIM || item.IsArchived || seen[item.ID] {
 					continue
 				}
+				// users.conversations already scopes the list to membership.
+				// It usually omits is_member, but never include an explicit nonmember.
+				if category != "im" && item.IsMember != nil && !*item.IsMember {
+					continue
+				}
 				switch category {
 				case "im":
-					if !item.IsIM || !dmPattern.MatchString(item.ID) {
+					if !item.IsIM || !dmPattern.MatchString(item.ID) || (!includeUnverified && !s.activeDM(item)) {
 						continue
 					}
 					item.Name = ""
@@ -168,6 +193,9 @@ func (c *Client) StreamConversations(ctx context.Context, s Session, emit func(C
 						continue
 					}
 				}
+				item.HasUnread = item.hasUnread(s.Workspace.UserID)
+				// Expose only the indicator, not Slack's message body or read cursor.
+				item.Latest, item.LastRead, item.Unread, item.UnreadDisplay, item.IsMember = nil, "", nil, nil, nil
 				hasChannels = hasChannels || category != "im"
 				item.Kind = category
 				seen[item.ID] = true
@@ -196,17 +224,9 @@ func (c *Client) StreamConversations(ctx context.Context, s Session, emit func(C
 				if !userPattern.MatchString(member.ID) || (!hasChannels && !needed[member.ID]) {
 					continue
 				}
-				name := member.Profile.DisplayName
-				if name == "" {
-					name = member.RealName
-				}
-				if name == "" {
-					name = member.Name
-				}
-				if name != "" {
-					names[member.ID] = name
-					pageNames[member.ID] = name
-				}
+				name := member.label()
+				names[member.ID] = name
+				pageNames[member.ID] = name
 				delete(needed, member.ID)
 			}
 			if emit != nil && len(pageNames) > 0 {
@@ -226,9 +246,29 @@ func (c *Client) StreamConversations(ctx context.Context, s Session, emit func(C
 }
 
 func (c *Client) pages(ctx context.Context, path string, q url.Values, session Session, consume func(result) bool) error {
+	return c.paginate(ctx, path, q, session, 40, false, consume)
+}
+
+func (c *Client) paginate(ctx context.Context, path string, q url.Values, session Session, maxPages int, waitOnLimit bool, consume func(result) bool) error {
 	seen := map[string]bool{}
-	for range 40 {
+	for range maxPages {
 		out, err := c.requestSession(ctx, http.MethodGet, path+"?"+q.Encode(), "", session)
+		if waitOnLimit {
+			for {
+				var limited rateLimited
+				if !errors.As(err, &limited) || !limited.retry {
+					break
+				}
+				timer := time.NewTimer(max(limited.after, 250*time.Millisecond))
+				select {
+				case <-ctx.Done():
+					timer.Stop()
+					return err
+				case <-timer.C:
+				}
+				out, err = c.requestSession(ctx, http.MethodGet, path+"?"+q.Encode(), "", session)
+			}
+		}
 		if err != nil {
 			return err
 		}
@@ -245,9 +285,17 @@ func (c *Client) pages(ctx context.Context, path string, q url.Values, session S
 	return errors.New("Slack returned too many pages")
 }
 
-type rateLimited string
+type rateLimited struct {
+	after time.Duration
+	retry bool
+}
 
-func (e rateLimited) Error() string { return string(e) }
+func (e rateLimited) Error() string {
+	if e.retry {
+		return fmt.Sprintf("Slack rate limited; retry after %s", e.after)
+	}
+	return "Slack rate limited; retry later"
+}
 
 func (c *Client) requestSession(ctx context.Context, method, path, body string, s Session) (result, error) {
 	return c.requestAuthenticated(ctx, method, path, body, s, "application/x-www-form-urlencoded")
@@ -285,9 +333,9 @@ func (c *Client) requestAuthenticated(ctx context.Context, method, path, body st
 	defer res.Body.Close()
 	if res.StatusCode == 429 {
 		if wait, err := time.ParseDuration(res.Header.Get("Retry-After") + "s"); err == nil && wait >= 0 {
-			return out, rateLimited(fmt.Sprintf("Slack rate limited; retry after %s", wait))
+			return out, rateLimited{after: wait, retry: true}
 		}
-		return out, rateLimited("Slack rate limited; retry later")
+		return out, rateLimited{}
 	}
 	if res.StatusCode != 200 {
 		return out, fmt.Errorf("Slack HTTP %d", res.StatusCode)

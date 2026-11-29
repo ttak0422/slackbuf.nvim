@@ -33,4 +33,5 @@ Skip this if you already have an approved app. In your Slack app settings,
 enable [PKCE](https://docs.slack.dev/authentication/using-pkce/) and register
 the redirect URL defined by `OAuthRedirect` in [the OAuth implementation](../core/oauth.go).
 Give the app the user token scopes listed in `OAuthUserScopes`. No bot scopes
-or client secret are needed.
+or client secret are needed. Opening a DM from the directory uses `im:write`;
+if your existing app did not have it, add the scope and reconnect.

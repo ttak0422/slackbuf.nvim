@@ -18,9 +18,10 @@ function M.merge(data, payload, replace)
     if type(item) == "table" and type(item.id) == "string" then
       local id = item.id
       if
-        (item.kind == "im" and id:match("^D[A-Z0-9]+$"))
-        or (item.kind == "public_channel" and id:match("^C[A-Z0-9]+$"))
-        or (item.kind == "private_channel" and id:match("^[CG][A-Z0-9]+$"))
+        (data.people and item.kind == "person" and id:match("^[UW][A-Z0-9]+$"))
+        or (not data.people and item.kind == "im" and id:match("^D[A-Z0-9]+$"))
+        or (not data.people and item.kind == "public_channel" and id:match("^C[A-Z0-9]+$"))
+        or (not data.people and item.kind == "private_channel" and id:match("^[CG][A-Z0-9]+$"))
       then
         data.items[id] = item
       end

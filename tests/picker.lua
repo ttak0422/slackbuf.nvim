@@ -32,7 +32,7 @@ local id = requests[#requests][2][1]
 assert(picker.results_title:find("Loading", 1, true))
 picker:set_prompt("general")
 local local_channel = { id = "C1", kind = "public_channel", name = "local" }
-local general_channel = { id = "C2", kind = "public_channel", name = "general" }
+local general_channel = { id = "C2", kind = "public_channel", name = "general", has_unread = true }
 reply(id, "conversations_page", { items = { local_channel } })
 assert(matches(picker, 0))
 reply(id, "conversations_page", { items = { general_channel } })
@@ -40,6 +40,7 @@ assert(matches(picker, 1) and picker:_get_prompt() == "general")
 local general_other = { id = "C3", kind = "public_channel", name = "general-other" }
 local originally_selected = picker:get_selection()
 assert(originally_selected and originally_selected.value.id == "C2")
+assert(originally_selected.display == "● #general" and originally_selected.ordinal == "#general")
 reply(id, "conversations_page", { items = { general_other } })
 assert(matches(picker, 2))
 assert(

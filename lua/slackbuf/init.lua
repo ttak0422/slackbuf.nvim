@@ -4,7 +4,7 @@ local spinner = require("slackbuf.spinner")
 local seq, login_id, picker_id = 0, nil, nil
 local picker_origin, picker_pane, login_origin
 local waiting_picker
-local picker_data, picker_cache
+local picker_data, picker_cache, people_cache, dm_open
 local panes, homes = {}, {}
 local picker_keys = vim.api.nvim_create_namespace("slackbuf-picker-wait")
 local workspace, logout_id
@@ -63,6 +63,9 @@ local function pane_for(origin)
     leave_home = function()
       M.cancel_home(pane)
     end,
+    new_dm = function()
+      M.new_dm(nil, pane)
+    end,
     open_conversation = function(item)
       M.open_conversation(item, nil, nil, pane)
     end,
@@ -96,6 +99,7 @@ api.nvim_create_autocmd("WinClosed", {
       return
     end
     M.cancel_home(pane)
+    M.cancel_dm(pane)
     vim.schedule(function()
       if panes[win] == pane and not pane.view:busy() then
         panes[win] = nil
@@ -133,7 +137,9 @@ local function clear_picker()
   end
 end
 
-local function wait_for_picker(id)
+local function wait_for_picker(id, people)
+  local what = people and "people" or "conversations"
+  local command = people and ":SlackBufNewDM" or ":SlackBufSelect"
   local request = {}
   waiting_picker = request
   local function cancel()
@@ -156,20 +162,21 @@ local function wait_for_picker(id)
   request.stop_spinner = spinner.start(function()
     return waiting_picker == request and picker_id == id
   end, function(frame)
-    vim.api.nvim_echo({ { frame .. " SlackBuf: loading conversations… (any key cancels)", "ModeMsg" } }, false, {})
+    vim.api.nvim_echo({ { frame .. " SlackBuf: loading " .. what .. "… (any key cancels)", "ModeMsg" } }, false, {})
   end)
   vim.defer_fn(function()
     if picker_id ~= id or waiting_picker ~= request then
       return
     end
     clear_picker()
-    tell("Slack did not respond. Retry with :SlackBufSelect.", vim.log.levels.WARN)
-  end, 22000)
+    tell("Slack did not respond. Retry with " .. command .. ".", vim.log.levels.WARN)
+  end, people and 182000 or 22000)
 end
 
 local function clear_view()
   clear_picker()
-  workspace, picker_cache = nil, nil
+  M.cancel_dm()
+  workspace, picker_cache, people_cache = nil, nil, nil
   for win, pane in pairs(panes) do
     M.cancel_home(pane)
     pane.view:reset()
@@ -329,6 +336,7 @@ function M.start(toggle)
     return
   end
   if toggle and pane.view:visible() then
+    M.cancel_dm(pane)
     pane.view:close()
     return
   end
@@ -359,6 +367,7 @@ function M.home(preferred, pane)
   if not workspace or not pane or not browsing_only(pane) or not api.nvim_win_is_valid(pane.win) then
     return
   end
+  M.cancel_dm(pane)
   if picker_pane == pane then
     clear_picker()
   end
@@ -397,6 +406,7 @@ function M.open_conversation(item, preferred, directory, pane)
   if not pane or not browsing_only(pane) or not api.nvim_win_is_valid(pane.win) then
     return
   end
+  M.cancel_dm(pane)
   pane.names = directory
     or (pane.home_data and pane.home_data.names)
     or (picker_cache and picker_cache.names)
@@ -406,11 +416,42 @@ function M.open_conversation(item, preferred, directory, pane)
   M.open(preferred, pane)
 end
 
+function M.cancel_dm(pane)
+  if dm_open and (not pane or pane == dm_open.pane) then
+    pcall(vim.fn["slackbuf#notify"], "cancel_conversations", { dm_open.id })
+    dm_open = nil
+  end
+end
+
+local function open_dm(pane, preferred, person)
+  M.cancel_dm()
+  local id = next_id()
+  local pending = {
+    id = id,
+    pane = pane,
+    preferred = preferred,
+    person = person,
+    buf = api.nvim_win_get_buf(pane.win),
+  }
+  dm_open = pending
+  tell("Opening DM with " .. label(person) .. "…")
+  if not send("open_dm", { id, person.id }) then
+    M.cancel_dm()
+    return
+  end
+  vim.defer_fn(function()
+    if dm_open == pending then
+      M.cancel_dm()
+      tell("Slack did not respond. Retry with :SlackBufNewDM.", vim.log.levels.WARN)
+    end
+  end, 17000)
+end
+
 local function select_done(id, item)
   if id ~= picker_id then
     return
   end
-  local preferred, directory, pane = picker_origin, picker_data.names, picker_pane
+  local preferred, directory, pane, people = picker_origin, picker_data.names, picker_pane, picker_data.people
   clear_picker()
   if not item then
     return
@@ -427,12 +468,16 @@ local function select_done(id, item)
     then
       return
     end
-    M.open_conversation(item, preferred, directory, pane)
+    if people then
+      open_dm(pane, preferred, item)
+    else
+      M.open_conversation(item, preferred, directory, pane)
+    end
   end)
 end
 
-function M.select(origin)
-  local pane = pane_for(origin)
+local function pick(origin, pane, people, all)
+  pane = pane or pane_for(origin)
   if not pane or not browsing_only(pane) then
     return
   end
@@ -443,6 +488,11 @@ function M.select(origin)
   if picker_id then
     return
   end
+  if people and not workspace then
+    tell("Connect a workspace with :SlackBuf first")
+    return
+  end
+  M.cancel_dm()
   if pane.home_id then
     pane.view:paint_home(catalog.rows(pane.home_data), nil)
     M.cancel_home(pane)
@@ -453,26 +503,42 @@ function M.select(origin)
   local id = next_id()
   picker_id, picker_origin, picker_pane = id, pane_origin(pane, origin), pane
   local data = catalog.new()
-  data.fetching = true
+  data.people, data.all = people, all
+  local cache = people and people_cache or not people and not all and picker_cache
+  local fresh = people and cache and vim.uv.now() - cache.at < 300000
+  data.fetching = not fresh
   picker_data = data
-  if picker_cache then
-    catalog.merge(data, picker_cache, false)
+  if fresh or (cache and not people) then
+    catalog.merge(data, people and cache.payload or cache, false)
   end
-  local title = (workspace or "Slack") .. " · Choose a conversation"
+  local title = (workspace or "Slack")
+    .. (people and " · New DM" or all and " · All conversations" or " · Choose a conversation")
+  local loading = people and "Loading people…" or "Loading conversations…"
   data.ui = require("slackbuf.picker").open(title, catalog.rows(data), label, function(item)
     select_done(id, item)
-  end)
-  if not data.ui then
-    wait_for_picker(id)
+  end, loading, render.catalog_label)
+  if fresh then
+    return M.event(id, "conversations", { items = {} }, true)
   end
-  if not send("conversations", { id }) then
+  if not data.ui then
+    wait_for_picker(id, people)
+  end
+  if not send(people and "dm_people" or all and "conversations_all" or "conversations", { id }) then
     data.fetching = false
     if data.ui then
-      data.ui.update(catalog.rows(data), "Could not load conversations")
+      data.ui.update(catalog.rows(data), people and "Could not load people" or "Could not load conversations")
     else
       clear_picker()
     end
   end
+end
+
+function M.select(origin, all)
+  pick(origin, nil, false, all)
+end
+
+function M.new_dm(origin, pane)
+  pick(origin, pane, true)
 end
 
 function M.open(preferred, pane)
@@ -521,7 +587,7 @@ function M.logout()
   end
 end
 
-function M.event(id, kind, payload)
+function M.event(id, kind, payload, cached)
   if id == logout_id then
     logout_id = nil
     if kind == "logout_error" then
@@ -573,6 +639,34 @@ function M.event(id, kind, payload)
     elseif kind == "login_error" then
       tell(plain(payload), vim.log.levels.ERROR)
     end
+  elseif dm_open and id == dm_open.id then
+    local pending = dm_open
+    dm_open = nil
+    local pane = pending.pane
+    if
+      not workspace
+      or panes[pane.win] ~= pane
+      or not api.nvim_win_is_valid(pane.win)
+      or api.nvim_get_current_win() ~= pane.win
+      or api.nvim_win_get_buf(pane.win) ~= pending.buf
+      or not browsing_only(pane)
+    then
+      return
+    end
+    if
+      kind == "dm_opened"
+      and type(payload) == "table"
+      and payload.user == pending.person.id
+      and payload.kind == "im"
+      and type(payload.id) == "string"
+      and payload.id:match("^D[A-Z0-9]+$")
+    then
+      payload.name = pending.person.name
+      local directory = vim.tbl_extend("force", pane.names or {}, { [payload.user] = payload.name })
+      M.open_conversation(payload, pending.preferred, directory, pane)
+    elseif kind == "dm_open_error" then
+      tell(plain(payload), vim.log.levels.ERROR)
+    end
   elseif homes[id] then
     local pane = homes[id]
     local view, data = pane.view, pane.home_data
@@ -610,7 +704,17 @@ function M.event(id, kind, payload)
     end
     if kind == "conversations_page" then
       catalog.merge(data, payload, false)
-      if data.ui then
+      if data.ui and data.people then
+        if not data.refresh_pending then
+          data.refresh_pending = true
+          vim.defer_fn(function()
+            data.refresh_pending = false
+            if picker_id == id and data.fetching then
+              data.ui.update(catalog.rows(data), "Loading people…")
+            end
+          end, 80)
+        end
+      elseif data.ui then
         data.ui.update(catalog.rows(data), "Loading conversations…")
       end
       return
@@ -619,16 +723,24 @@ function M.event(id, kind, payload)
       return
     end
     data.fetching = false
-    catalog.merge(data, payload, true)
-    picker_cache = payload
+    if not data.people then
+      catalog.merge(data, payload, true)
+      if not data.all then
+        picker_cache = payload
+      end
+    end
     local rows = catalog.rows(data)
+    if data.people and not cached then
+      people_cache = { payload = { items = rows }, at = vim.uv.now() }
+    end
+    local empty = data.people and "No Slack people found" or "No Slack conversations found"
     if data.ui then
-      data.ui.update(rows, #rows == 0 and "No Slack conversations found" or "Conversations")
+      data.ui.update(rows, #rows == 0 and empty or (data.people and "People" or "Conversations"))
       return
     end
     if #rows == 0 then
       clear_picker()
-      tell("No Slack conversations found")
+      tell(empty)
       return
     end
     vim.schedule(function()
@@ -641,13 +753,13 @@ function M.event(id, kind, payload)
       end
       stop_waiting(waiting_picker)
       vim.api.nvim_echo({ { "" } }, false, {})
-      vim.ui.select(
-        rows,
-        { prompt = (workspace or "Slack") .. " · Choose a conversation", format_item = label },
-        function(item)
-          select_done(id, item)
-        end
-      )
+      vim.ui.select(rows, {
+        prompt = (workspace or "Slack")
+          .. (data.people and " · New DM" or data.all and " · All conversations" or " · Choose a conversation"),
+        format_item = render.catalog_label,
+      }, function(item)
+        select_done(id, item)
+      end)
     end)
   else
     for _, pane in pairs(panes) do

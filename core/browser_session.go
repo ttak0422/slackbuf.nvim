@@ -35,5 +35,6 @@ func (c *Client) VerifyBrowser(ctx context.Context, s Session) (Session, error) 
 	}
 	s.Workspace = out.Team
 	s.Workspace.UserID = out.AuthUser
+	s.initDMActivity()
 	return s, nil
 }

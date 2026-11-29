@@ -21,7 +21,7 @@ import (
 )
 
 const OAuthRedirect = "http://localhost:9876/slack/callback"
-const OAuthUserScopes = "im:history,im:read,users:read,chat:write,channels:read,channels:history,groups:read,groups:history,files:write"
+const OAuthUserScopes = "im:history,im:read,im:write,users:read,chat:write,channels:read,channels:history,groups:read,groups:history,files:write"
 
 var oauthClientID = regexp.MustCompile(`^[0-9]+\.[0-9]+$`)
 var oauthAccess = regexp.MustCompile(`^(xoxe\.)?xoxp-[A-Za-z0-9-]+$`)
@@ -213,6 +213,7 @@ func (c *Client) completeOAuth(ctx context.Context, id string, form url.Values) 
 		return Session{}, errors.New("Slack did not return a verified OAuth workspace and user")
 	}
 	s := Session{Workspace: out.Team, oauth: &oauthSession{clientID: id, token: grant, expires: expires}}
+	s.initDMActivity()
 	auth, err := c.requestSession(ctx, http.MethodPost, "/api/auth.test", "", s)
 	if err != nil {
 		return Session{}, err
