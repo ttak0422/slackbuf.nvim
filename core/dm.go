@@ -33,17 +33,8 @@ func (s Session) activeDM(im Conversation) bool {
 		}
 	}
 	// Opening an empty DM can set is_open. Only message activity counts.
-	if im.Unread > 0 || im.UnreadDisplay > 0 || messageTime(im.LastRead) {
-		return true
-	}
-	var ts string
-	if json.Unmarshal(im.Latest, &ts) == nil {
-		return messageTime(ts)
-	}
-	var latest struct {
-		TS string `json:"ts"`
-	}
-	return json.Unmarshal(im.Latest, &latest) == nil && messageTime(latest.TS)
+	latest, _ := im.latestMessage()
+	return positiveCount(im.Unread) || positiveCount(im.UnreadDisplay) || messageTime(im.LastRead) || messageTime(latest)
 }
 
 func (m Member) label() string {

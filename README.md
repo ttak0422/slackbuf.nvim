@@ -29,7 +29,8 @@ To build the binary from source, run `go install ./cmd/slackbuf` with Go 1.26+.
   The list shows DMs with message activity. Use `N` from the conversation
   list or `:SlackBufNewDM` to look up a person and open a draft. Use
   `:SlackBufSelect!` to include existing DMs even if Slack omits their activity
-  or leaves their recipient out of the workspace directory.
+  or leaves their recipient out of the workspace directory. A `●` marks
+  unread channels or DMs when Slack reports enough information.
 - Type below the message divider and use `:w` or `:SlackBufSend` to
   send. To opt out of the prompt, set `vim.g.slackbuf_confirm_send = false`.
   Bulk saves do not send drafts with confirmation off.

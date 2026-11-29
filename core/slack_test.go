@@ -98,7 +98,7 @@ func TestConversationSelectorData(t *testing.T) {
 	}
 	items := list.Items
 	for _, item := range items {
-		if len(item.Latest) != 0 || item.LastRead != "" || item.Unread != 0 || item.UnreadDisplay != 0 {
+		if len(item.Latest) != 0 || item.LastRead != "" || item.Unread != nil || item.UnreadDisplay != nil {
 			t.Fatalf("exposed Slack activity metadata in catalog: %+v", item)
 		}
 	}

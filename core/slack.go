@@ -55,8 +55,10 @@ type Conversation struct {
 	IsOpen        *bool           `json:"is_open,omitempty"`
 	Latest        json.RawMessage `json:"latest,omitempty"`
 	LastRead      string          `json:"last_read,omitempty"`
-	Unread        int             `json:"unread_count,omitempty"`
-	UnreadDisplay int             `json:"unread_count_display,omitempty"`
+	Unread        *int            `json:"unread_count,omitempty"`
+	UnreadDisplay *int            `json:"unread_count_display,omitempty"`
+	IsMember      *bool           `json:"is_member,omitempty"`
+	HasUnread     bool            `json:"has_unread,omitempty"`
 	IsMPIM        bool            `json:"is_mpim,omitempty"`
 	IsChannel     bool            `json:"is_channel,omitempty"`
 	IsGroup       bool            `json:"is_group,omitempty"`
@@ -168,6 +170,11 @@ func (c *Client) streamConversations(ctx context.Context, s Session, emit func(C
 				if item.IsMPIM || item.IsArchived || seen[item.ID] {
 					continue
 				}
+				// users.conversations already scopes the list to membership.
+				// It usually omits is_member, but never include an explicit nonmember.
+				if category != "im" && item.IsMember != nil && !*item.IsMember {
+					continue
+				}
 				switch category {
 				case "im":
 					if !item.IsIM || !dmPattern.MatchString(item.ID) || (!includeUnverified && !s.activeDM(item)) {
@@ -186,8 +193,9 @@ func (c *Client) streamConversations(ctx context.Context, s Session, emit func(C
 						continue
 					}
 				}
-				// Only send identity to the picker, not Slack's latest message body.
-				item.Latest, item.LastRead, item.Unread, item.UnreadDisplay = nil, "", 0, 0
+				item.HasUnread = item.hasUnread(s.Workspace.UserID)
+				// Expose only the indicator, not Slack's message body or read cursor.
+				item.Latest, item.LastRead, item.Unread, item.UnreadDisplay, item.IsMember = nil, "", nil, nil, nil
 				hasChannels = hasChannels || category != "im"
 				item.Kind = category
 				seen[item.ID] = true

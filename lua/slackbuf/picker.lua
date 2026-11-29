@@ -2,7 +2,7 @@ local spinner = require("slackbuf.spinner")
 local M = {}
 
 -- Telescope is optional; the caller keeps a vim.ui.select fallback.
-function M.open(title, rows, label, done, loading)
+function M.open(title, rows, label, done, loading, display)
   loading = loading or "Loading conversations…"
   local ok, pickers = pcall(require, "telescope.pickers")
   if not ok then
@@ -29,7 +29,7 @@ function M.open(title, rows, label, done, loading)
     for _, item in ipairs(items) do
       local name = label(item)
       local entry = entries[item.id] or {}
-      entry.value, entry.display, entry.ordinal = item, name, name
+      entry.value, entry.display, entry.ordinal = item, display and display(item) or name, name
       current[item.id] = entry
       results[#results + 1] = entry
     end

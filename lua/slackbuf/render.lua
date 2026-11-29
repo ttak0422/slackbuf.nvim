@@ -45,6 +45,11 @@ function M.label(conversation)
   return name == "" and "Unknown DM" or name
 end
 
+function M.catalog_label(conversation)
+  local name = M.label(conversation)
+  return conversation.has_unread == true and ("● " .. name) or name
+end
+
 local function time_at(ts, format)
   local n = tonumber(ts)
   if n and n >= 0 and n <= 253402300799 then
@@ -192,7 +197,7 @@ function M.home(workspace, rows, status, selected)
       local dm = candidate.kind == "im"
       if dm == section[2] then
         count = count + 1
-        lines[#lines + 1] = "  " .. M.label(candidate)
+        lines[#lines + 1] = "  " .. M.catalog_label(candidate)
         items[#lines] = candidate
         first = first or #lines
         if candidate.id == selected then

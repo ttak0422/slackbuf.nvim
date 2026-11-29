@@ -516,7 +516,7 @@ local function pick(origin, pane, people, all)
   local loading = people and "Loading people…" or "Loading conversations…"
   data.ui = require("slackbuf.picker").open(title, catalog.rows(data), label, function(item)
     select_done(id, item)
-  end, loading)
+  end, loading, render.catalog_label)
   if fresh then
     return M.event(id, "conversations", { items = {} }, true)
   end
@@ -756,7 +756,7 @@ function M.event(id, kind, payload, cached)
       vim.ui.select(rows, {
         prompt = (workspace or "Slack")
           .. (data.people and " · New DM" or data.all and " · All conversations" or " · Choose a conversation"),
-        format_item = label,
+        format_item = render.catalog_label,
       }, function(item)
         select_done(id, item)
       end)
