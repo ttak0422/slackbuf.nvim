@@ -144,6 +144,16 @@ func (c *Client) Conversations(ctx context.Context, s Session) (ConversationList
 
 // StreamConversations emits page deltas before returning the complete snapshot.
 func (c *Client) StreamConversations(ctx context.Context, s Session, emit func(ConversationList)) (ConversationList, error) {
+	return c.streamConversations(ctx, s, emit, false)
+}
+
+// StreamAllConversations provides an explicit recovery path for known DMs
+// when Slack's directory or conversation activity metadata is incomplete.
+func (c *Client) StreamAllConversations(ctx context.Context, s Session, emit func(ConversationList)) (ConversationList, error) {
+	return c.streamConversations(ctx, s, emit, true)
+}
+
+func (c *Client) streamConversations(ctx context.Context, s Session, emit func(ConversationList), includeUnverified bool) (ConversationList, error) {
 	if !s.LoggedIn() {
 		return ConversationList{}, errors.New("login first with :SlackBufWorkspace")
 	}
@@ -160,7 +170,7 @@ func (c *Client) StreamConversations(ctx context.Context, s Session, emit func(C
 				}
 				switch category {
 				case "im":
-					if !item.IsIM || !dmPattern.MatchString(item.ID) || !s.activeDM(item) {
+					if !item.IsIM || !dmPattern.MatchString(item.ID) || (!includeUnverified && !s.activeDM(item)) {
 						continue
 					}
 					item.Name = ""

@@ -67,3 +67,34 @@ for _, call in ipairs(calls) do
   assert(call.method ~= "post", "choosing a recipient must not send a message")
 end
 print("SlackBuf new-DM picker checked with 1,501 synthetic users")
+
+-- The directory and normal list may both omit an existing Slack Connect DM.
+-- The explicit fallback must open its known conversation directly. It must not
+-- replace the filtered list's cached snapshot.
+vim.cmd.SlackBufSelect()
+prompt = vim.api.nvim_get_current_buf()
+picker = state.get_current_picker(prompt)
+assert(latest().method == "conversations")
+results(picker, 1)
+actions.close(prompt)
+vim.cmd("SlackBufSelect!")
+prompt = vim.api.nvim_get_current_buf()
+picker = state.get_current_picker(prompt)
+assert(latest().method == "conversations_all" and picker.prompt_title:find("All conversations", 1, true))
+slack.event(latest().args[1], "conversations", { items = { { id = "DEXTERNAL", kind = "im", user = "UEXTERNAL" } } })
+results(picker, 1)
+assert(vim.wait(1000, function()
+  return picker:get_selection() and picker:get_selection().value.id == "DEXTERNAL"
+end))
+actions.select_default(prompt)
+assert(vim.wait(1000, function()
+  return latest().method == "history" and latest().args[2] == "DEXTERNAL"
+end))
+vim.cmd.SlackBufSelect()
+prompt = vim.api.nvim_get_current_buf()
+picker = state.get_current_picker(prompt)
+results(picker, 1)
+assert(vim.wait(1000, function()
+  return picker:get_selection() and picker:get_selection().value.id == "D1"
+end))
+actions.close(prompt)

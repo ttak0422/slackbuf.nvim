@@ -64,6 +64,7 @@ func (a *adapter) Handlers() map[string]sdk.Handler {
 		"thread":               a.thread,
 		"post":                 a.post,
 		"conversations":        a.conversations,
+		"conversations_all":    a.allConversations,
 		"dm_people":            a.dmPeople,
 		"open_dm":              a.openDM,
 		"cancel_conversations": a.cancelConversations,
@@ -229,6 +230,10 @@ type streamCatalog func(context.Context, core.Session, func(core.ConversationLis
 
 func (a *adapter) conversations(_ context.Context, h sdk.Host, args []any) (any, error) {
 	return a.catalog(h, args, 20*time.Second, a.client.StreamConversations, false)
+}
+
+func (a *adapter) allConversations(_ context.Context, h sdk.Host, args []any) (any, error) {
+	return a.catalog(h, args, 20*time.Second, a.client.StreamAllConversations, false)
 }
 
 func (a *adapter) dmPeople(_ context.Context, h sdk.Host, args []any) (any, error) {

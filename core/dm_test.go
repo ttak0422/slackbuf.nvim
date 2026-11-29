@@ -171,3 +171,33 @@ func TestDirectoryRateLimitRetriesTheSamePage(t *testing.T) {
 		t.Fatalf("directory did not resume: %+v, %v, %d requests", list, err, hits)
 	}
 }
+
+func TestExistingExternalDMCanBeOpenedWithoutDirectoryOrActivity(t *testing.T) {
+	c := fixtureClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/users.conversations":
+			if r.URL.Query().Get("types") == "im" {
+				fmt.Fprint(w, `{"ok":true,"channels":[{"id":"DEXTERNAL","is_im":true,"user":"UEXTERNAL"}]}`)
+			} else {
+				fmt.Fprint(w, `{"ok":true,"channels":[]}`)
+			}
+		case "/api/users.list":
+			fmt.Fprint(w, `{"ok":true,"members":[{"id":"ULOCAL","real_name":"Local user"}]}`)
+		default:
+			t.Fatalf("must not probe individual DMs or profiles: %s", r.URL)
+		}
+	})
+	ctx := context.Background()
+	regular, err := c.Conversations(ctx, fixtureSession)
+	if err != nil || len(regular.Items) != 0 {
+		t.Fatalf("normal list leaked an unverified DM: %+v, %v", regular, err)
+	}
+	people, err := c.StreamPeople(ctx, fixtureSession, nil)
+	if err != nil || len(people.Items) != 1 || people.Items[0].ID != "ULOCAL" {
+		t.Fatalf("external user should not be present in the directory fixture: %+v, %v", people, err)
+	}
+	all, err := c.StreamAllConversations(ctx, fixtureSession, nil)
+	if err != nil || len(all.Items) != 1 || all.Items[0].ID != "DEXTERNAL" || all.Items[0].User != "UEXTERNAL" {
+		t.Fatalf("missing existing external DM in explicit fallback: %+v, %v", all, err)
+	}
+}

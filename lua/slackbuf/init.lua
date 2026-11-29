@@ -476,7 +476,7 @@ local function select_done(id, item)
   end)
 end
 
-local function pick(origin, pane, people)
+local function pick(origin, pane, people, all)
   pane = pane or pane_for(origin)
   if not pane or not browsing_only(pane) then
     return
@@ -503,15 +503,16 @@ local function pick(origin, pane, people)
   local id = next_id()
   picker_id, picker_origin, picker_pane = id, pane_origin(pane, origin), pane
   local data = catalog.new()
-  data.people = people
-  local cache = people and people_cache or not people and picker_cache
+  data.people, data.all = people, all
+  local cache = people and people_cache or not people and not all and picker_cache
   local fresh = people and cache and vim.uv.now() - cache.at < 300000
   data.fetching = not fresh
   picker_data = data
   if fresh or (cache and not people) then
     catalog.merge(data, people and cache.payload or cache, false)
   end
-  local title = (workspace or "Slack") .. (people and " · New DM" or " · Choose a conversation")
+  local title = (workspace or "Slack")
+    .. (people and " · New DM" or all and " · All conversations" or " · Choose a conversation")
   local loading = people and "Loading people…" or "Loading conversations…"
   data.ui = require("slackbuf.picker").open(title, catalog.rows(data), label, function(item)
     select_done(id, item)
@@ -522,7 +523,7 @@ local function pick(origin, pane, people)
   if not data.ui then
     wait_for_picker(id, people)
   end
-  if not send(people and "dm_people" or "conversations", { id }) then
+  if not send(people and "dm_people" or all and "conversations_all" or "conversations", { id }) then
     data.fetching = false
     if data.ui then
       data.ui.update(catalog.rows(data), people and "Could not load people" or "Could not load conversations")
@@ -532,8 +533,8 @@ local function pick(origin, pane, people)
   end
 end
 
-function M.select(origin)
-  pick(origin, nil, false)
+function M.select(origin, all)
+  pick(origin, nil, false, all)
 end
 
 function M.new_dm(origin, pane)
@@ -724,7 +725,9 @@ function M.event(id, kind, payload, cached)
     data.fetching = false
     if not data.people then
       catalog.merge(data, payload, true)
-      picker_cache = payload
+      if not data.all then
+        picker_cache = payload
+      end
     end
     local rows = catalog.rows(data)
     if data.people and not cached then
@@ -751,7 +754,8 @@ function M.event(id, kind, payload, cached)
       stop_waiting(waiting_picker)
       vim.api.nvim_echo({ { "" } }, false, {})
       vim.ui.select(rows, {
-        prompt = (workspace or "Slack") .. (data.people and " · New DM" or " · Choose a conversation"),
+        prompt = (workspace or "Slack")
+          .. (data.people and " · New DM" or data.all and " · All conversations" or " · Choose a conversation"),
         format_item = label,
       }, function(item)
         select_done(id, item)
