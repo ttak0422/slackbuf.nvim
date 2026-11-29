@@ -163,8 +163,6 @@ func (c *Client) StreamConversations(ctx context.Context, s Session, emit func(C
 					if !item.IsIM || !dmPattern.MatchString(item.ID) || !s.activeDM(item) {
 						continue
 					}
-					// Only send identity to the picker, not Slack's latest message body.
-					item.Latest, item.LastRead, item.Unread, item.UnreadDisplay = nil, "", 0, 0
 					item.Name = ""
 					if userPattern.MatchString(item.User) {
 						needed[item.User] = true
@@ -178,6 +176,8 @@ func (c *Client) StreamConversations(ctx context.Context, s Session, emit func(C
 						continue
 					}
 				}
+				// Only send identity to the picker, not Slack's latest message body.
+				item.Latest, item.LastRead, item.Unread, item.UnreadDisplay = nil, "", 0, 0
 				hasChannels = hasChannels || category != "im"
 				item.Kind = category
 				seen[item.ID] = true

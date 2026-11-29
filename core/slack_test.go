@@ -72,7 +72,7 @@ func TestConversationSelectorData(t *testing.T) {
 				}
 			case "public_channel":
 				if r.URL.Query().Get("cursor") == "public-next" {
-					fmt.Fprint(w, `{"ok":true,"channels":[{"id":"C1","name":"general","is_channel":true}]}`)
+					fmt.Fprint(w, `{"ok":true,"channels":[{"id":"C1","name":"general","is_channel":true,"latest":{"ts":"1.000001","text":"must not cross the catalog RPC"}}]}`)
 				} else {
 					fmt.Fprint(w, `{"ok":true,"channels":[{"id":"C99","is_channel":true,"is_archived":true}],"response_metadata":{"next_cursor":"public-next"}}`)
 				}
@@ -97,6 +97,11 @@ func TestConversationSelectorData(t *testing.T) {
 		t.Fatalf("incremental conversation updates: %+v", batches)
 	}
 	items := list.Items
+	for _, item := range items {
+		if len(item.Latest) != 0 || item.LastRead != "" || item.Unread != 0 || item.UnreadDisplay != 0 {
+			t.Fatalf("exposed Slack activity metadata in catalog: %+v", item)
+		}
+	}
 	if err != nil || len(items) != 5 || items[0].ID != "D1" || items[0].Name != "ドット" ||
 		items[1].ID != "D2" || items[1].Name != "" || items[2].ID != "C1" || items[2].Name != "general" ||
 		items[2].Kind != "public_channel" || items[3].ID != "G1" || items[4].ID != "C2" ||
