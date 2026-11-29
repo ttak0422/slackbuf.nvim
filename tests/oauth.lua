@@ -3,6 +3,7 @@ vim.env.SLACKBUF_AUTH_MODE = "oauth"
 vim.g.slackbuf_auth_mode = "session"
 vim.g.slackbuf_oauth_client_id = "123.456"
 vim.cmd.runtime("plugin/slackbuf.lua")
+assert(vim.fn.exists(":SlackBufOAuth") == 0)
 local calls, open_urls = {}, {}
 vim.fn["slackbuf#notify"] = function(method, args)
   table.insert(calls, { method = method, args = args })
@@ -31,7 +32,32 @@ assert(calls[2].method == "conversations")
 vim.cmd.SlackBufLogout()
 auth.event(calls[#calls].args[1], "logged_out", "")
 vim.env.SLACKBUF_AUTH_MODE = nil
-vim.cmd.SlackBufOAuth()
-assert(calls[#calls].method == "logout")
-vim.cmd.SlackBufWorkspace()
+vim.cmd.SlackBuf()
 assert(calls[#calls].method == "browser_workspaces")
+local selection
+vim.ui.select = function(items, _, cb)
+  selection = { items = items, callback = cb }
+end
+auth.event(calls[#calls].args[1], "browser_workspaces", {})
+assert(vim.wait(1000, function()
+  return selection ~= nil
+end))
+for _, item in ipairs(selection.items) do
+  assert(not item.oauth, "session mode must not offer OAuth")
+end
+selection.callback(nil)
+selection = nil
+vim.g.slackbuf_auth_mode = "both"
+vim.cmd.SlackBuf()
+auth.event(calls[#calls].args[1], "browser_workspaces", {})
+assert(vim.wait(1000, function()
+  return selection ~= nil
+end))
+local official
+for _, item in ipairs(selection.items) do
+  if item.oauth then
+    official = item
+  end
+end
+selection.callback(assert(official, "mixed mode must offer OAuth"))
+assert(calls[#calls].method == "login_oauth")

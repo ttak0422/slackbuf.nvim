@@ -2,9 +2,6 @@ if vim.g.loaded_slackbuf then
   return
 end
 vim.g.loaded_slackbuf = true
-vim.api.nvim_create_user_command("SlackBufOAuth", function()
-  require("slackbuf").oauth()
-end, {})
 vim.api.nvim_create_user_command("SlackBufWorkspace", function(opts)
   require("slackbuf").workspace(opts.bang)
 end, { bang = true })

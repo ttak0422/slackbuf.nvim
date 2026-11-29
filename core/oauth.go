@@ -26,7 +26,7 @@ const OAuthUserScopes = "im:history,im:read,users:read,chat:write,channels:read,
 var oauthClientID = regexp.MustCompile(`^[0-9]+\.[0-9]+$`)
 var oauthAccess = regexp.MustCompile(`^(xoxe\.)?xoxp-[A-Za-z0-9-]+$`)
 var oauthRefresh = regexp.MustCompile(`^xoxe-[A-Za-z0-9-]+$`)
-var errOAuthReauthorize = errors.New("Slack OAuth session expired or was revoked; run :SlackBufOAuth")
+var errOAuthReauthorize = errors.New("Slack OAuth session expired or was revoked; run :SlackBufWorkspace")
 
 type oauthGrant struct {
 	Token   string `json:"access_token"`

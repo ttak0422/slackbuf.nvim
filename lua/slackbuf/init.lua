@@ -207,7 +207,7 @@ local function oauth_client_id()
   return vim.g.slackbuf_oauth_client_id or vim.env.SLACKBUF_OAUTH_CLIENT_ID
 end
 
-function M.oauth(origin)
+local function login_oauth(origin)
   local mode = auth_mode()
   if mode ~= "oauth" and mode ~= "both" then
     tell("OAuth is disabled for this SlackBuf profile", vim.log.levels.WARN)
@@ -266,7 +266,7 @@ function M.workspace(manual, origin)
       tell("Browser-session sign-in is disabled in OAuth-only mode", vim.log.levels.WARN)
       return
     end
-    M.oauth(origin)
+    login_oauth(origin)
     return
   end
   if mode ~= "both" and mode ~= "session" then
@@ -334,7 +334,7 @@ local function choose_browser_workspace(id, rows, desktop)
         login_id, login_origin = nil, nil
       end
     elseif choice.oauth then
-      M.oauth(origin)
+      login_oauth(origin)
     elseif choice.manual then
       login_manual(origin)
     elseif choice.team then

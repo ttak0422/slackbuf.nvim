@@ -64,7 +64,8 @@ Slack updates. Never put browser credentials in configuration or chat.
    `im:read`, `im:history`, `channels:read`, `channels:history`, `groups:read`,
    `groups:history`, `users:read`, `chat:write`, `files:write`.
 3. Set `vim.g.slackbuf_oauth_client_id` or `SLACKBUF_OAUTH_CLIENT_ID` to the
-   public Client ID. Run `:SlackBufOAuth` and authorize in your browser.
+   public Client ID. Run `:SlackBuf` and authorize in your browser. In
+   OAuth-only mode, the browser opens directly when you are signed out.
 
 Set `vim.g.slackbuf_auth_mode` to `"session"` or `"oauth"` to choose only that
 flow in the editor. The default is `"both"`. To disable session authentication
