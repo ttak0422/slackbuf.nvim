@@ -29,7 +29,7 @@ type adapter struct {
 }
 
 func (*adapter) Name() string       { return "slackbuf" }
-func (*adapter) ScriptVersion() int { return 17 }
+func (*adapter) ScriptVersion() int { return 18 }
 
 func (a *adapter) reset() string {
 	a.mu.Lock()
@@ -54,7 +54,6 @@ func (a *adapter) Close(_ context.Context) error { a.reset(); return nil }
 func (a *adapter) Handlers() map[string]sdk.Handler {
 	handlers := map[string]sdk.Handler{
 		"login_oauth":          a.loginOAuth,
-		"login_browser":        a.loginBrowser,
 		"browser_workspaces":   a.browserWorkspaces,
 		"desktop_workspaces":   a.desktopWorkspaces,
 		"login_desktop":        a.loginDesktop,
@@ -70,7 +69,7 @@ func (a *adapter) Handlers() map[string]sdk.Handler {
 	}
 	// Environment policy applies in the Go process as well as the picker.
 	if a.authMode == "oauth" {
-		for _, method := range []string{"login_browser", "browser_workspaces", "desktop_workspaces", "login_desktop", "login_profile"} {
+		for _, method := range []string{"browser_workspaces", "desktop_workspaces", "login_desktop", "login_profile"} {
 			delete(handlers, method)
 		}
 	} else if a.authMode == "session" {
@@ -102,18 +101,6 @@ func (a *adapter) logout(_ context.Context, h sdk.Host, args []any) (any, error)
 		_ = h.Notify(context.Background(), "slackbuf#event", id, "logged_out", "")
 	}()
 	return nil, nil
-}
-
-func (a *adapter) loginBrowser(_ context.Context, h sdk.Host, args []any) (any, error) {
-	var id int
-	var token, cookie string
-	if err := sdk.DecodeArgs(args, &id, &token, &cookie); err != nil {
-		return nil, errors.New("invalid browser login request")
-	}
-	return a.beginBrowserLogin(h, id, func(ctx context.Context) (core.Session, bool, error) {
-		session, err := a.client.LoginBrowser(ctx, token, cookie)
-		return session, false, err
-	})
 }
 
 func (a *adapter) loginOAuth(_ context.Context, h sdk.Host, args []any) (any, error) {

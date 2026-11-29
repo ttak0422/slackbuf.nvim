@@ -3,40 +3,21 @@ vim.cmd.runtime("plugin/slackbuf.lua")
 assert(vim.fn.exists(":SlackBufWorkspace") == 2)
 assert(vim.fn.exists(":SlackBufLogin") == 0 and vim.fn.exists(":SlackBufBrowserLogin") == 0)
 
-local calls, inputs, notices = {}, {}, {}
+local calls, notices = {}, {}
 vim.fn["slackbuf#notify"] = function(method, args)
   calls[#calls + 1] = { method = method, args = args }
   return 1
 end
 vim.fn.inputsecret = function()
-  assert(#inputs > 0, "unexpected secret prompt")
-  return table.remove(inputs, 1)
+  error("unexpected secret prompt")
 end
 vim.notify = function(message)
   notices[#notices + 1] = message
 end
+vim.g.slackbuf_auth_mode = "session"
+local ok, err = pcall(vim.cmd, "SlackBufWorkspace!")
+assert(not ok and tostring(err):find("E477", 1, true) and #calls == 0, "manual command must be rejected")
 
-inputs = { "" }
-vim.cmd("SlackBufWorkspace!")
-assert(#calls == 0, "cancelled login sent a request")
-
-inputs = { "xoxc-fixture", "" }
-vim.cmd("SlackBufWorkspace!")
-assert(#calls == 0, "incomplete login sent a request")
-
-inputs = { "xoxc-fixture", "cookie-fixture" }
-vim.cmd("SlackBufWorkspace!")
-assert(#calls == 1 and calls[1].method == "login_browser")
-local args = calls[1].args
-assert(#args == 3 and args[2] == "xoxc-fixture" and args[3] == "cookie-fixture")
-require("slackbuf").event(args[1], "logged_in", { id = "T123", name = "Fixture", user_id = "U123" })
-assert(calls[2] and calls[2].method == "conversations", "successful login did not open the workspace")
-assert(not table.concat(notices, "\n"):find("fixture", 1, true), "secret shown in notification")
-
-vim.cmd.SlackBufLogout()
-assert(calls[#calls].method == "logout")
-require("slackbuf").event(calls[#calls].args[1], "logged_out", "")
-calls = {}
 local real_has = vim.fn.has
 vim.fn.has = function(feature)
   return feature == "mac" and 1 or real_has(feature)
@@ -81,3 +62,21 @@ assert(login.args[2] == "T2" and login.args[3] == "Mac App Store")
 assert(rows[1].label == "Personal · Slack Desktop" and rows[2].label == "Personal · Mac App Store")
 require("slackbuf").event(calls[#calls].args[1], "logged_in", { id = "T2", name = "Personal", user_id = "U123" })
 assert(calls[#calls].method == "conversations", "selected workspace did not open")
+
+vim.cmd.SlackBufLogout()
+assert(calls[#calls].method == "logout")
+require("slackbuf").event(calls[#calls].args[1], "logged_out", "")
+vim.fn.has = function(feature)
+  return feature == "mac" and 0 or real_has(feature)
+end
+vim.cmd.SlackBuf()
+local before = #calls
+assert(calls[before].method == "browser_workspaces")
+require("slackbuf").event(calls[before].args[1], "browser_workspaces", {})
+assert(vim.wait(1000, function()
+  return notices[#notices] and notices[#notices]:find("requires macOS", 1, true) ~= nil
+end))
+assert(select_cb == nil and #calls == before, "empty session list must not offer manual sign-in")
+vim.cmd.SlackBufWorkspace()
+pick("browser_workspaces", { { id = "T3", name = "Saved" } }, 1)
+assert(calls[#calls].method == "login_profile", "legacy saved workspace did not connect")

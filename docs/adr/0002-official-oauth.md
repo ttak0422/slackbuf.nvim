@@ -18,8 +18,9 @@ An OAuth-only process disables all desktop and browser-session RPCs. There
 is no fallback from a failed OAuth exchange to another credential source.
 
 Do not restore the previous credential persistence, embed a client secret,
-or require a hosted callback. Keep existing session behavior unchanged for
-configurations that choose it.
+or require a hosted callback. Keep desktop workspace selection and legacy
+saved profiles, but remove manual session entry at both the editor and RPC
+boundaries so users do not have to copy a browser token or cookie.
 
 ## Consequences
 

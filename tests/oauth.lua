@@ -17,8 +17,6 @@ vim.ui.open = function(url)
   return {}
 end
 vim.notify = function() end
-vim.cmd("SlackBufWorkspace!")
-assert(#calls == 0)
 vim.cmd.SlackBuf()
 assert(calls[1].method == "login_oauth" and calls[1].args[2] == "123.456")
 local auth = require("slackbuf")
@@ -38,7 +36,7 @@ local selection
 vim.ui.select = function(items, _, cb)
   selection = { items = items, callback = cb }
 end
-auth.event(calls[#calls].args[1], "browser_workspaces", {})
+auth.event(calls[#calls].args[1], "browser_workspaces", { { id = "T123", name = "Saved" } })
 assert(vim.wait(1000, function()
   return selection ~= nil
 end))

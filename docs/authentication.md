@@ -5,8 +5,8 @@
 Run `:SlackBuf`, discover signed-in workspaces, and choose one. macOS may
 request Keychain access. The desktop session stays in memory. Previously saved
 browser sessions are read from Keychain and can be removed with `:SlackBufLogout`.
-For manual memory-only entry, use `:SlackBufWorkspace!`. Never put browser
-credentials in configuration or chat.
+SlackBuf does not prompt for a browser token or session cookie. On other
+platforms, use OAuth for new connections.
 
 ## Slack OAuth
 

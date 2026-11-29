@@ -233,48 +233,14 @@ local function login_oauth(origin)
   end
 end
 
-local function login_manual(origin)
-  if not session_can_change() or logout_id or login_id then
-    return
-  end
-  -- Do not accept secrets as Ex command arguments.
-  local ok, token = pcall(vim.fn.inputsecret, "Slack browser token: ")
-  if not ok or token == "" then
-    return
-  end
-  local cookie_ok, cookie = pcall(vim.fn.inputsecret, "Slack browser session cookie: ")
-  if not cookie_ok or cookie == "" then
-    return
-  end
-  local pane = pane_for(origin)
-  if not pane then
-    return
-  end
-  origin = pane_origin(pane, origin)
-  clear_view()
-  login_id = next_id()
-  login_origin = origin
-  if not send("login_browser", { login_id, token, cookie }) then
-    login_id, login_origin = nil, nil
-  end
-end
-
-function M.workspace(manual, origin)
+function M.workspace(origin)
   local mode = auth_mode()
   if mode == "oauth" then
-    if manual then
-      tell("Browser-session sign-in is disabled in OAuth-only mode", vim.log.levels.WARN)
-      return
-    end
     login_oauth(origin)
     return
   end
   if mode ~= "both" and mode ~= "session" then
     tell("SlackBuf auth mode must be both, oauth or session", vim.log.levels.ERROR)
-    return
-  end
-  if manual then
-    login_manual(origin)
     return
   end
   if not session_can_change() or logout_id or login_id then
@@ -310,9 +276,17 @@ local function choose_browser_workspace(id, rows, desktop)
     end
     if vim.fn.has("mac") == 1 then
       choices[#choices + 1] = { label = "Discover signed-in Slack desktop workspaces", discover = true }
-    else
-      choices[#choices + 1] = { label = "Sign in for this session only", manual = true }
     end
+  end
+  if #choices == 0 then
+    login_id, login_origin = nil, nil
+    local message = desktop and "No signed-in Slack desktop workspaces found"
+      or "No saved Slack workspaces. Desktop session discovery requires macOS"
+    if not desktop and auth_mode() == "both" then
+      message = message .. "; configure Slack OAuth to connect"
+    end
+    tell(message, vim.log.levels.WARN)
+    return
   end
   vim.ui.select(choices, {
     prompt = "SlackBuf · Choose a workspace",
@@ -335,8 +309,6 @@ local function choose_browser_workspace(id, rows, desktop)
       end
     elseif choice.oauth then
       login_oauth(origin)
-    elseif choice.manual then
-      login_manual(origin)
     elseif choice.team then
       if not session_can_change() then
         return
