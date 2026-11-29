@@ -22,10 +22,6 @@ To build the binary from source, run `go install ./cmd/slackbuf` with Go 1.26+.
 
 ## Use
 
-- On macOS, sign in to Slack desktop, then run `:SlackBuf` → **Discover
-  signed-in Slack desktop workspaces**. Choose a workspace and allow the
-  macOS Keychain prompt if shown. No Slack app registration or token entry is
-  needed. The import reads the desktop session locally and keeps it in memory.
 - `:SlackBuf` toggles SlackBuf in the current window. Run it in another
   window to open an independent conversation or thread. Use `Enter` to open a
   conversation, thread, or link under the cursor. Use `-` to go back and
@@ -49,40 +45,10 @@ require("slackbuf").setup({ reactions = { ["+1"] = "👍", team_stamp = "★" } 
 
 ### Authentication
 
-`:SlackBufWorkspace` switches workspaces or authentication methods. Choose
-the desktop session for personal use, or **Authorize with official Slack OAuth**
-for an approved Slack app. The unofficial session route can stop working after
-Slack updates. Never put browser credentials in configuration or chat.
-`:SlackBufWorkspace!` enters an existing session for memory-only use.
-
-#### Official OAuth
-
-1. Create or use an approved Slack app. Enable
-   [PKCE](https://docs.slack.dev/authentication/using-pkce/) and register
-   `http://localhost:9876/slack/callback` as an OAuth redirect URL.
-2. Add these **user token scopes** (no bot scopes):
-   `im:read`, `im:history`, `channels:read`, `channels:history`, `groups:read`,
-   `groups:history`, `users:read`, `chat:write`, `files:write`.
-3. Set `vim.g.slackbuf_oauth_client_id` or `SLACKBUF_OAUTH_CLIENT_ID` to the
-   public Client ID. Run `:SlackBuf` and authorize in your browser. In
-   OAuth-only mode, the browser opens directly when you are signed out.
-
-Set `vim.g.slackbuf_auth_mode` to `"session"` or `"oauth"` to choose only that
-flow in the editor. The default is `"both"`. To disable session authentication
-in both the editor and the CLI, launch Neovim with `SLACKBUF_AUTH_MODE=oauth`
-in its environment. This setting takes precedence over the editor setting.
-OAuth needs no client secret and sends no desktop cookie; access and refresh
-tokens stay in the CLI's memory. After restarting Neovim, authorize again.
-Slack controls app approval, access, rate limits and how OAuth posts are
-identified. To revoke the Slack app's grant, use Slack's app settings;
-`:SlackBufLogout` only clears local state.
-
-On macOS the desktop picker shows the installation for each workspace. After
-connecting, the workspace title includes the user ID verified by Slack.
-Previously saved browser sessions appear by workspace ID. Selecting one reads
-its Keychain entry; logging out of that session removes the entry.
-SlackBuf exits at startup when Go HTTP/2 header tracing is enabled. Disable
-the HTTP/2 debug setting in `GODEBUG` and restart Neovim to connect.
+Run `:SlackBuf` to connect. Choose a signed-in Slack desktop workspace on
+macOS, or use Slack’s supported OAuth flow with an approved app. Set
+`vim.g.slackbuf_auth_mode` to `"session"`, `"oauth"`, or `"both"` (default).
+See [authentication setup](docs/authentication.md).
 
 ## Develop
 
