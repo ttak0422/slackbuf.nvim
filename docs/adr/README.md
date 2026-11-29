@@ -8,3 +8,5 @@ the date, status, and a link to the review. Implementation is not acceptance;
 a new record starts as `proposed`.
 
 - [0001: Prefer explicit Slack desktop session import on macOS](0001-desktop-session-onboarding.md) (`proposed`).
+
+- [0002: Offer official OAuth independently of desktop sessions](0002-official-oauth.md) (`proposed`).

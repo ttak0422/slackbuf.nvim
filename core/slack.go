@@ -33,6 +33,7 @@ type Client struct {
 type Session struct {
 	token     string
 	cookie    string
+	oauth     *oauthSession
 	Workspace Workspace
 }
 
@@ -126,7 +127,7 @@ func New() *Client {
 	}
 }
 
-func (s Session) LoggedIn() bool { return s.token != "" && s.cookie != "" }
+func (s Session) LoggedIn() bool { return s.oauth != nil || (s.token != "" && s.cookie != "") }
 
 // Conversations lists conversations the authorized user has joined.
 func (c *Client) Conversations(ctx context.Context, s Session) (ConversationList, error) {
@@ -264,12 +265,19 @@ func (c *Client) requestAuthenticated(ctx context.Context, method, path, body st
 	if !s.LoggedIn() {
 		return out, errors.New("login first with :SlackBufWorkspace")
 	}
-	if req.URL.Scheme != "https" || req.URL.Host != "slack.com" || req.URL.User != nil ||
-		!strings.HasPrefix(req.URL.Path, "/api/") {
-		return out, errors.New("refusing to send browser credentials outside Slack")
+	if !slackAPI(req.URL) {
+		return out, errors.New("refusing to send Slack credentials outside Slack")
 	}
-	req.Header.Set("Authorization", "Bearer "+s.token)
-	req.AddCookie(&http.Cookie{Name: "d", Value: s.cookie})
+	token := s.token
+	if s.oauth != nil {
+		token, err = c.oauthBearer(ctx, s)
+		if err != nil {
+			return out, err
+		}
+	} else {
+		req.AddCookie(&http.Cookie{Name: "d", Value: s.cookie})
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
 	res, err := c.http.Do(req)
 	if err != nil {
 		return out, errors.New("Slack request failed or timed out")
@@ -315,9 +323,16 @@ func (c *Client) requestAuthenticated(ctx context.Context, method, path, body st
 		}
 		switch out.Error {
 		case "invalid_auth", "token_revoked", "token_expired", "account_inactive", "not_authed":
+			if s.oauth != nil {
+				return result{}, errOAuthReauthorize
+			}
 			return result{}, errBrowserReauthorize
 		}
 		return result{}, apiError(out.Error)
 	}
 	return out, nil
+}
+
+func slackAPI(u *url.URL) bool {
+	return u.Scheme == "https" && u.Host == "slack.com" && u.User == nil && strings.HasPrefix(u.Path, "/api/")
 }

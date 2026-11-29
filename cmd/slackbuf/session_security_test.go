@@ -30,3 +30,19 @@ func TestManualLoginRejectsPersistenceFlag(t *testing.T) {
 		t.Fatal("unexpected login result", err)
 	}
 }
+
+func TestOAuthOnlyDoesNotRegisterSessionRPCs(t *testing.T) {
+	oauth := (&adapter{authMode: "oauth"}).Handlers()
+	for _, name := range []string{"login_browser", "browser_workspaces", "desktop_workspaces", "login_desktop", "login_profile"} {
+		if _, exists := oauth[name]; exists {
+			t.Fatalf("OAuth-only mode registered %s", name)
+		}
+	}
+	if oauth["login_oauth"] == nil || oauth["post"] == nil {
+		t.Fatal("missing official OAuth handlers")
+	}
+	session := (&adapter{authMode: "session"}).Handlers()
+	if session["login_oauth"] != nil || session["login_desktop"] == nil {
+		t.Fatal("session-only mode offered the wrong authentication methods")
+	}
+}

@@ -49,11 +49,32 @@ require("slackbuf").setup({ reactions = { ["+1"] = "👍", team_stamp = "★" } 
 
 ### Authentication
 
-`:SlackBufWorkspace` opens the workspace picker again. This unofficial
-authentication can stop working after changes to Slack desktop or its API.
-Never put browser credentials in configuration or chat. For memory-only entry, run
-`:SlackBufWorkspace!`. The previous Slack app login is no longer supported;
-choose a workspace again after updating.
+`:SlackBufWorkspace` switches workspaces or authentication methods. Choose
+the desktop session for personal use, or **Authorize with official Slack OAuth**
+for an approved Slack app. The unofficial session route can stop working after
+Slack updates. Never put browser credentials in configuration or chat.
+`:SlackBufWorkspace!` enters an existing session for memory-only use.
+
+#### Official OAuth
+
+1. Create or use an approved Slack app. Enable
+   [PKCE](https://docs.slack.dev/authentication/using-pkce/) and register
+   `http://localhost:9876/slack/callback` as an OAuth redirect URL.
+2. Add these **user token scopes** (no bot scopes):
+   `im:read`, `im:history`, `channels:read`, `channels:history`, `groups:read`,
+   `groups:history`, `users:read`, `chat:write`, `files:write`.
+3. Set `vim.g.slackbuf_oauth_client_id` or `SLACKBUF_OAUTH_CLIENT_ID` to the
+   public Client ID. Run `:SlackBufOAuth` and authorize in your browser.
+
+Set `vim.g.slackbuf_auth_mode` to `"session"` or `"oauth"` to choose only that
+flow in the editor. The default is `"both"`. To disable session authentication
+in both the editor and the CLI, launch Neovim with `SLACKBUF_AUTH_MODE=oauth`
+in its environment. This setting takes precedence over the editor setting.
+OAuth needs no client secret and sends no desktop cookie; access and refresh
+tokens stay in the CLI's memory. After restarting Neovim, authorize again.
+Slack controls app approval, access, rate limits and how OAuth posts are
+identified. To revoke the Slack app's grant, use Slack's app settings;
+`:SlackBufLogout` only clears local state.
 
 On macOS the desktop picker shows the installation for each workspace. After
 connecting, the workspace title includes the user ID verified by Slack.

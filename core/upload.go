@@ -93,7 +93,7 @@ func (c *Client) UploadAttachments(ctx context.Context, s Session, channel, root
 	if err != nil {
 		var api apiError
 		var limited rateLimited
-		if errors.Is(err, errBrowserReauthorize) || errors.As(err, &limited) {
+		if errors.Is(err, errBrowserReauthorize) || errors.Is(err, errOAuthReauthorize) || errors.As(err, &limited) {
 			return err
 		}
 		if errors.As(err, &api) {
