@@ -165,6 +165,9 @@ function M.help(screen)
     actions[#actions + 1] = { "-", "Back" }
   end
   actions[#actions + 1] = { "R", "Refresh" }
+  if screen.home then
+    actions[#actions + 1] = { "W", "Change Workspace" }
+  end
   actions[#actions + 1] = { "q", "Close" }
   if not screen.home and not screen.root and screen.cursor and screen.cursor ~= "" then
     actions[#actions + 1] = { "n", "Older messages" }

@@ -1,8 +1,10 @@
 local M = {}
 local catalog = require("slackbuf.catalog")
+local workspace_state = require("slackbuf.workspace_state")
 local spinner = require("slackbuf.spinner")
 local seq, login_id, picker_id = 0, nil, nil
 local picker_origin, picker_pane, login_origin
+local desktop_login
 local waiting_picker
 local picker_data, picker_cache, people_cache, dm_open
 local panes, homes = {}, {}
@@ -65,6 +67,9 @@ local function pane_for(origin)
     end,
     new_dm = function()
       M.new_dm(nil, pane)
+    end,
+    change_workspace = function()
+      M.workspace()
     end,
     open_conversation = function(item)
       M.open_conversation(item, nil, nil, pane)
@@ -240,7 +245,7 @@ local function login_oauth(origin)
   end
 end
 
-function M.workspace(origin)
+function M.workspace(origin, restore)
   local mode = auth_mode()
   if mode == "oauth" then
     login_oauth(origin)
@@ -259,6 +264,14 @@ function M.workspace(origin)
   end
   login_id = next_id()
   login_origin = pane_origin(pane, origin)
+  local last = restore and vim.fn.has("mac") == 1 and workspace_state.load()
+  if last then
+    desktop_login = { team = last.team, profile = last.profile, user = last.user, restoring = true }
+    if send("login_desktop", { login_id, last.team, last.profile }) then
+      return
+    end
+    desktop_login = nil
+  end
   if not send("browser_workspaces", { login_id }) then
     login_id, login_origin = nil, nil
   end
@@ -323,8 +336,11 @@ local function choose_browser_workspace(id, rows, desktop)
       clear_view()
       login_id, login_origin = next_id(), origin
       local method = desktop and "login_desktop" or "login_profile"
+      if desktop then
+        desktop_login = { team = choice.team, profile = choice.profile }
+      end
       if not send(method, { login_id, choice.team, choice.profile }) then
-        login_id, login_origin = nil, nil
+        login_id, login_origin, desktop_login = nil, nil, nil
       end
     end
   end)
@@ -349,7 +365,7 @@ function M.start(toggle)
     return
   end
   if not logout_id and not login_id then
-    M.workspace()
+    M.workspace(nil, true)
   end
 end
 
@@ -579,7 +595,10 @@ function M.logout()
   if logout_id then
     return
   end
-  login_id, login_origin = nil, nil
+  login_id, login_origin, desktop_login = nil, nil, nil
+  if auth_mode() ~= "oauth" and vim.fn.has("mac") == 1 then
+    workspace_state.clear()
+  end
   clear_view()
   logout_id = next_id()
   if not send("logout", { logout_id }) then
@@ -625,9 +644,26 @@ function M.event(id, kind, payload, cached)
       tell(plain(payload), vim.log.levels.WARN)
       return
     end
-    local origin = login_origin
-    login_id, login_origin = nil, nil
+    local origin, desktop = login_origin, desktop_login
+    login_id, login_origin, desktop_login = nil, nil, nil
+    if desktop and desktop.restoring then
+      local matches = kind == "logged_in"
+        and type(payload) == "table"
+        and payload.id == desktop.team
+        and payload.user_id == desktop.user
+      if not matches then
+        vim.schedule(function()
+          if not workspace and not login_id and not logout_id and origin and api.nvim_win_is_valid(origin.win) then
+            M.workspace(origin)
+          end
+        end)
+        return
+      end
+    end
     if kind == "logged_in" and type(payload) == "table" then
+      if desktop and not desktop.restoring and payload.id == desktop.team then
+        workspace_state.save(desktop.team, desktop.profile, payload.user_id)
+      end
       workspace = plain(payload.name)
       if workspace == "" then
         workspace = plain(payload.id)
