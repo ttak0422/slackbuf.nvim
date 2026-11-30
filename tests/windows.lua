@@ -59,7 +59,12 @@ local convo_a = { id = "C1", name = "first", kind = "public_channel" }
 local convo_b = { id = "C2", name = "second", kind = "public_channel" }
 slack.event(home_a, "conversations", { items = { convo_a } })
 assert(api.nvim_get_current_win() == win_b, "a background response must not steal focus")
+assert(body(buf_b):find("Loading conversations", 1, true))
+slack.event(home_b, "conversations_page", { items = { convo_b } })
+assert(not body(buf_b):find("Loading conversations", 1, true), "warm list must not reserve temporary rows")
+local warm = body(buf_b)
 slack.event(home_b, "conversations", { items = { convo_b } })
+assert(body(buf_b) == warm, "an unchanged snapshot must not shift the warm list")
 assert(body(buf_a):find("#first", 1, true) and not body(buf_a):find("#second", 1, true))
 assert(body(buf_b):find("#second", 1, true) and not body(buf_b):find("#first", 1, true))
 

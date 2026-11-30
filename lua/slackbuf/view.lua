@@ -533,6 +533,7 @@ function View:paint_home(rows, status, loading)
   end
   self.screen.loading = loading == true
   local item = self:home_item()
+  local position = item and vim.fn.winsaveview()
   if item then
     self.home_anchor = item.id
   end
@@ -555,9 +556,15 @@ function View:paint_home(rows, status, loading)
   vim.bo[self.buf].modified = false
   vim.bo[self.buf].modifiable = false
   self.painting = false
-  self:loading(loading, 3)
+  self:loading(loading, status and 3 or 0)
   if self:visible() then
-    api.nvim_win_set_cursor(0, { self.home_row, 0 })
+    if position and items[cursor_row] and items[cursor_row].id == item.id then
+      position.topline = math.max(1, position.topline + cursor_row - position.lnum)
+      position.lnum, position.col = cursor_row, 0
+      vim.fn.winrestview(position)
+    else
+      api.nvim_win_set_cursor(0, { self.home_row, 0 })
+    end
   end
 end
 
