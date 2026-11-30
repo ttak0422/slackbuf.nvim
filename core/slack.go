@@ -36,6 +36,7 @@ type Session struct {
 	cookie     string
 	oauth      *oauthSession
 	dmActivity *sync.Map
+	dmCache    string
 	Workspace  Workspace
 }
 
@@ -162,6 +163,7 @@ func (c *Client) streamConversations(ctx context.Context, s Session, emit func(C
 	list := ConversationList{Items: []Conversation{}}
 	seen, needed := map[string]bool{}, map[string]bool{}
 	hasChannels := false
+	cached := s.cachedDMs(emit)
 	for _, category := range []string{"im", "public_channel", "private_channel"} {
 		q := url.Values{"types": {category}, "limit": {"200"}}
 		err := c.pages(ctx, "/api/users.conversations", q, s, func(out result) bool {
@@ -180,7 +182,13 @@ func (c *Client) streamConversations(ctx context.Context, s Session, emit func(C
 					if !item.IsIM || !dmPattern.MatchString(item.ID) || (!includeUnverified && !s.activeDM(item)) {
 						continue
 					}
+					if s.activeDM(item) {
+						s.observeDM(item.ID)
+					}
 					item.Name = ""
+					if previous := cached[item.ID]; previous.User == item.User {
+						item.Name = previous.Name
+					}
 					if userPattern.MatchString(item.User) {
 						needed[item.User] = true
 					}
@@ -238,7 +246,12 @@ func (c *Client) streamConversations(ctx context.Context, s Session, emit func(C
 	for i := range list.Items {
 		item := &list.Items[i]
 		if item.Kind == "im" {
-			item.Name = names[item.User]
+			if name := names[item.User]; name != "" {
+				item.Name = name
+			}
+			if s.activeDM(*item) {
+				s.saveDM(*item)
+			}
 		}
 	}
 	list.Names = names

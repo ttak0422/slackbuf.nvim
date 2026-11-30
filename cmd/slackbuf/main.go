@@ -143,6 +143,11 @@ func (a *adapter) beginLogin(h sdk.Host, id int, timeout time.Duration, connect 
 	go func() {
 		defer cancel()
 		session, saved, err := connect(ctx)
+		if err == nil {
+			if root, stateErr := stateRoot(); stateErr == nil {
+				session.EnableDMCache(root)
+			}
+		}
 		a.mu.Lock()
 		if generation != a.generation {
 			a.mu.Unlock()

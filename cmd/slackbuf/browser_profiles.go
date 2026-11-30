@@ -16,16 +16,24 @@ var profileID = regexp.MustCompile(`^T[A-Z0-9]{1,50}$`)
 
 const browserLoginTimeout = 20 * time.Second
 
-func profileRoot() (string, error) {
+func stateRoot() (string, error) {
 	root := os.Getenv("XDG_STATE_HOME")
 	if !filepath.IsAbs(root) {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			return "", errors.New("cannot locate SlackBuf profile directory")
+			return "", errors.New("cannot locate SlackBuf state directory")
 		}
 		root = filepath.Join(home, ".local", "state")
 	}
-	return filepath.Join(root, "slackbuf", "workspaces"), nil
+	return filepath.Join(root, "slackbuf"), nil
+}
+
+func profileRoot() (string, error) {
+	root, err := stateRoot()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(root, "workspaces"), nil
 }
 
 func profileAccount(team string) string { return "browser-" + team }

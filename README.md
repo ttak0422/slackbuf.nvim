@@ -31,6 +31,9 @@ To build the binary from source, run `go install ./cmd/slackbuf` with Go 1.26+.
   `:SlackBufSelect!` to include existing DMs even if Slack omits their activity
   or leaves their recipient out of the workspace directory. A `●` marks
   unread channels or DMs when Slack reports enough information.
+  Confirmed DM IDs and display names are cached per account under
+  `$XDG_STATE_HOME/slackbuf/dm` (default `~/.local/state/slackbuf/dm`).
+  Message contents, unread state, and credentials are not kept in this cache.
 - Type below the message divider and use `:w` or `:SlackBufSend` to
   send. To opt out of the prompt, set `vim.g.slackbuf_confirm_send = false`.
   Bulk saves do not send drafts with confirmation off.
