@@ -112,6 +112,7 @@ end
 function View:reset()
   self:loading(false)
   attachments.clear(self.draft)
+  self:clear_parked_drafts()
   poll.clear(self)
   self.poll_timer, self.poll_next, self.poll_unfocused = nil, nil, nil
   self.avatar_request, self.avatar_marks, self.faces = nil, nil, {}
@@ -139,11 +140,47 @@ function View:busy()
   return self:has_draft_text() or (self.draft and self.draft.uncertain) or false
 end
 
-function View:use_screen(screen)
+local function draft_key(conversation, screen)
+  return conversation and screen and not screen.home and conversation.id .. ":" .. (screen.root or "") or nil
+end
+
+function View:clear_parked_drafts()
+  for _, draft in pairs(self.parked_drafts or {}) do
+    attachments.clear(draft)
+  end
+  self.parked_drafts = nil
+end
+
+function View:has_pending_drafts()
+  return self:busy() or next(self.parked_drafts or {}) ~= nil
+end
+
+function View:park_draft()
+  if self.post_id then
+    self.io.tell("Wait for the send result")
+    return false
+  end
+  local key = draft_key(self.conversation, self.screen)
+  if key and self:busy() then
+    local draft = self.draft
+    draft.prefix, draft.hint, draft.repairing = nil, nil, nil
+    self.parked_drafts = self.parked_drafts or {}
+    self.parked_drafts[key] = draft
+    self.draft = nil
+  end
+  return true
+end
+
+function View:use_screen(screen, conversation)
   self:loading(false)
   attachments.clear(self.draft)
   poll.clear(self)
-  self.screen, self.draft = screen, { lines = { "" } }
+  local key = draft_key(conversation, screen)
+  local draft = key and self.parked_drafts and self.parked_drafts[key]
+  if draft then
+    self.parked_drafts[key] = nil
+  end
+  self.screen, self.draft = screen, draft or { lines = { "" } }
 end
 
 function View:ensure_buffer()
@@ -162,8 +199,11 @@ function View:ensure_buffer()
       once = true,
       callback = function()
         pcall(api.nvim_del_autocmd, theme_hook)
-        if self.buf == buf and not self.post_id then
-          attachments.clear(self.draft)
+        if self.buf == buf then
+          self:clear_parked_drafts()
+          if not self.post_id then
+            attachments.clear(self.draft)
+          end
         end
       end,
     })
@@ -548,7 +588,7 @@ function View:open(conversation, workspace, preferred, names)
   end
   if not self.conversation or self.conversation.id ~= conversation.id or not self.screen or self.screen.home then
     self.read_id, self.parent = nil, nil
-    self:use_screen({ messages = {} })
+    self:use_screen({ messages = {} }, conversation)
   elseif not self.draft then
     self:use_screen(self.screen)
   end
@@ -656,11 +696,11 @@ function View:thread()
     end
     return
   end
-  if self.screen.root or not self:leave_draft() then
+  if self.screen.root then
     return
   end
   local item = self.items[api.nvim_win_get_cursor(0)[1]]
-  if not item or type(item.ts) ~= "string" then
+  if not item or type(item.ts) ~= "string" or not self:park_draft() then
     return
   end
   self.read_id = nil
@@ -670,13 +710,13 @@ function View:thread()
     messages = { item },
     expected_replies = tonumber(item.reply_count),
     expected_latest = item.latest_reply,
-  })
+  }, self.conversation)
   self:refresh()
   api.nvim_win_set_cursor(0, { 1, 0 })
 end
 
 function View:back()
-  if not self:visible() or not self.screen or self.screen.home or not self:leave_draft() then
+  if not self:visible() or not self.screen or self.screen.home or not self:park_draft() then
     return
   end
   if not self.parent then
@@ -685,7 +725,7 @@ function View:back()
   end
   self.read_id = nil
   local parent = self.parent
-  self:use_screen(parent.screen)
+  self:use_screen(parent.screen, self.conversation)
   self.parent = nil
   self:paint()
   if self:visible() then

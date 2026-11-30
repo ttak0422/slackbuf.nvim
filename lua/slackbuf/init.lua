@@ -199,7 +199,7 @@ end
 
 local function session_can_change()
   for _, pane in pairs(panes) do
-    if pane.view:busy() then
+    if pane.view:has_pending_drafts() then
       tell("Finish or discard Slack drafts in all windows first", vim.log.levels.WARN)
       return false
     end
