@@ -140,8 +140,8 @@ function View:busy()
   return self:has_draft_text() or (self.draft and self.draft.uncertain) or false
 end
 
-local function draft_key(conversation, screen)
-  return conversation and screen and not screen.home and conversation.id .. ":" .. (screen.root or "") or nil
+local function draft_key(conversation, root)
+  return conversation.id .. ":" .. (root or "")
 end
 
 function View:clear_parked_drafts()
@@ -160,7 +160,8 @@ function View:park_draft()
     self.io.tell("Wait for the send result")
     return false
   end
-  local key = draft_key(self.conversation, self.screen)
+  local screen, conversation = self.screen, self.conversation
+  local key = screen and not screen.home and conversation and draft_key(conversation, screen.root)
   if key and self:busy() then
     local draft = self.draft
     draft.prefix, draft.hint, draft.repairing = nil, nil, nil
@@ -175,7 +176,7 @@ function View:use_screen(screen, conversation)
   self:loading(false)
   attachments.clear(self.draft)
   poll.clear(self)
-  local key = draft_key(conversation, screen)
+  local key = conversation and not screen.home and draft_key(conversation, screen.root)
   local draft = key and self.parked_drafts and self.parked_drafts[key]
   if draft then
     self.parked_drafts[key] = nil
@@ -341,7 +342,12 @@ function View:paint()
   if not self:valid() or not self.screen or not self.conversation or not self.draft then
     return
   end
-  local lines, items, highlights = render.rows(self.screen, self.conversation, self.workspace, self.names)
+  local parked_drafts, conversation = self.parked_drafts, self.conversation
+  local has_thread_draft = parked_drafts
+    and function(root)
+      return parked_drafts[draft_key(conversation, root)] ~= nil
+    end
+  local lines, items, highlights = render.rows(self.screen, conversation, self.workspace, self.names, has_thread_draft)
   local prior_items = self.items or {}
   self.items = items
   local draft = self.draft
