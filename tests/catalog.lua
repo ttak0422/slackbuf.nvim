@@ -11,11 +11,19 @@ catalog.merge(data, { items = { channel }, names = { U1 = "Avery", U2 = "Inactiv
 local rows = catalog.rows(data)
 assert(#rows == 3 and rows[2].name == "Avery" and dm.name == nil, "name enrichment must not mutate cached records")
 local lines, items, _sections, _ranges, selected_row = render.home("Workspace", rows, "Loading…", "D1")
-assert(items[selected_row].id == "D1" and lines[selected_row] == "  ● Avery")
-assert(table.concat(lines, "\n"):find("Inactive", 1, true), "the activity-filtered catalog can include closed DMs")
+assert(items[selected_row].id == "D1" and lines[selected_row] == "  ● @Avery")
+assert(table.concat(lines, "\n"):find("@Inactive", 1, true), "the activity-filtered catalog can include closed DMs")
 assert(lines[4] == "Loading…")
 assert(table.concat(lines, "\n"):find("● #general", 1, true))
-assert(render.label(rows[2]) == "Avery", "conversation heading should not use the unread catalog label")
+assert(render.label(rows[2]) == "@Avery", "conversation heading should not use the unread catalog label")
+
+local history = render.rows({ messages = {} }, rows[2], "Workspace")
+assert(history[1] == "Workspace / @Avery · DM")
+local thread =
+  render.rows({ root = "1.0", messages = { { ts = "1.0", user = "U1", text = "root" } } }, rows[2], "Workspace")
+assert(thread[1]:find("Workspace / @Avery › Thread from Avery", 1, true))
+assert(render.label({ kind = "im", user = "USLACK" }) == "@Slack")
+assert(render.label({ kind = "im", name = "@Avery" }) == "@Avery")
 
 for _, conversation in ipairs({ channel, rows[2] }) do
   local rendered = render.rows(

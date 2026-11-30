@@ -36,13 +36,11 @@ function M.label(conversation)
     return "#" .. (name == "" and id or name) .. marker
   end
   local user = M.plain(conversation.user)
-  if system_names[user] then
-    return system_names[user]
-  end
+  name = system_names[user] or (name == "" and user or name)
   if name == "" then
-    name = user
+    return "Unknown DM"
   end
-  return name == "" and "Unknown DM" or name
+  return vim.startswith(name, "@") and name or ("@" .. name)
 end
 
 -- This is the root message's count, not the conversation-wide unread flag.
@@ -251,7 +249,7 @@ function M.rows(screen, conversation, workspace, names, has_thread_draft)
       fallback = id,
     }
   end
-  local glyph = conversation.kind == "im" and "● " or (conversation.kind == "private_channel" and "◆ " or "")
+  local glyph = conversation.kind == "private_channel" and "◆ " or ""
   local heading = glyph
     .. M.label(conversation)
     .. (screen.root and " · Thread" or (conversation.kind == "im" and " · DM" or ""))
