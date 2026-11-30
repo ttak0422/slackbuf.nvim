@@ -216,7 +216,7 @@ function M.home(workspace, rows, status, selected)
   return lines, items, section_rows, ranges, anchor or first or 1
 end
 
-function M.rows(screen, conversation, workspace, names)
+function M.rows(screen, conversation, workspace, names, has_thread_draft)
   local lines, items, highlights = {}, {}, {}
   local function add(text, group, item)
     lines[#lines + 1] = text
@@ -320,9 +320,19 @@ function M.rows(screen, conversation, workspace, names)
         end
       end
     end
-    if not screen.root and type(item.reply_count) == "number" and item.reply_count > 0 then
-      local replies = item.reply_count == 1 and " reply" or " replies"
-      add(indent .. "↳ " .. item.reply_count .. replies, "DiagnosticInfo", item)
+    if not screen.root then
+      local root = item.thread_ts or item.ts
+      local draft = type(root) == "string" and has_thread_draft and has_thread_draft(root)
+      local count = type(item.reply_count) == "number" and item.reply_count or 0
+      if count > 0 then
+        local replies = indent .. "↳ " .. count .. (count == 1 and " reply" or " replies")
+        add(replies .. (draft and " (Draft)" or ""), "DiagnosticInfo", item)
+        if draft then
+          color("DiagnosticWarn", #replies + 1, #lines[#lines])
+        end
+      elseif draft then
+        add(indent .. "↳ Draft", "DiagnosticWarn", item)
+      end
     end
     if screen.root and index == 1 and #screen.messages > 1 then
       add(indent .. string.rep("─", 24), "Comment")
