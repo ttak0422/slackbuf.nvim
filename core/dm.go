@@ -18,7 +18,9 @@ func (s *Session) initDMActivity() {
 
 func (s Session) observeDM(id string) {
 	if s.dmActivity != nil && dmPattern.MatchString(id) {
-		s.dmActivity.Store(id, struct{}{})
+		if _, known := s.dmActivity.LoadOrStore(id, struct{}{}); !known {
+			s.markDM(id)
+		}
 	}
 }
 
