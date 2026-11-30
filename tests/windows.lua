@@ -211,6 +211,9 @@ end
 
 api.nvim_set_current_win(win_a)
 vim.wo[win_a].winbar = "Existing winbar"
+vim.api.nvim_set_hl(0, "TestSlackNormal", { bg = 0x123456 })
+vim.api.nvim_set_hl(0, "TestSlackTitle", { fg = 0xFEDCBA, bold = true })
+vim.wo[win_a].winhighlight = "Normal:TestSlackNormal,Title:TestSlackTitle"
 local many = { convo_a }
 for i = 1, 100 do
   many[#many + 1] = { id = "CSTICKY" .. i, name = "sticky-" .. i, kind = "public_channel" }
@@ -228,7 +231,26 @@ wait_for(function()
 end)
 local floating = float_for(win_a)
 local overlay_buf = api.nvim_win_get_buf(floating)
+local function heading_group(buf, ns)
+  local namespace = api.nvim_get_namespaces()[ns]
+  for _, mark in ipairs(api.nvim_buf_get_extmarks(buf, namespace, { 0, 0 }, { 0, -1 }, { details = true })) do
+    if mark[4].line_hl_group then
+      return mark[4].line_hl_group
+    end
+  end
+end
+
+local function same_heading_style(float, group)
+  assert(heading_group(buf_a, "slackbuf-render") == group)
+  assert(heading_group(api.nvim_win_get_buf(float), "slackbuf-sticky") == group)
+  local winhighlight = vim.wo[float].winhighlight
+  assert(winhighlight:find("NormalFloat:TestSlackNormal", 1, true))
+  assert(winhighlight:find("Title:TestSlackTitle", 1, true))
+  assert(vim.wo[float].winblend == 0)
+end
+
 assert(body(overlay_buf) == "Workspace · Conversations")
+same_heading_style(floating, nil)
 assert(api.nvim_get_current_win() == win_a and not float_for(win_b))
 assert(vim.wo[win_a].winbar == "Existing winbar")
 local visible_row = vim.fn.screenpos(win_a, vim.fn.line("w0"), 1).row
@@ -253,6 +275,7 @@ wait_for(function()
   return float_for(win_a) ~= nil
 end)
 assert(body(api.nvim_win_get_buf(float_for(win_a))) == "Workspace / #first")
+same_heading_style(float_for(win_a), "Title")
 enter_row(buf_a, "long history 1")
 slack.event(last("thread")[1], "thread", { messages = messages })
 scroll_to(40)
@@ -260,6 +283,7 @@ wait_for(function()
   local win = float_for(win_a)
   return win and body(api.nvim_win_get_buf(win)):find("#first › Thread", 1, true)
 end)
+same_heading_style(float_for(win_a), "Title")
 api.nvim_win_set_buf(win_a, editor_a)
 wait_for(function()
   return not float_for(win_a)

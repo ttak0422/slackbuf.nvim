@@ -2,6 +2,37 @@ local api = vim.api
 local M = {}
 local sources, overlays = {}, {}
 local pending = false
+local ns = api.nvim_create_namespace("slackbuf-sticky")
+
+local function paint(source)
+  api.nvim_buf_set_lines(source.buf, 0, -1, false, { source.title })
+  api.nvim_buf_clear_namespace(source.buf, ns, 0, -1)
+  if source.highlight then
+    api.nvim_buf_set_extmark(source.buf, ns, 0, 0, { line_hl_group = source.highlight })
+  end
+end
+
+local function sync_style(win, overlay)
+  local style = vim.wo[win].winhighlight
+  local active = api.nvim_get_current_win() == win
+  if overlay.style == style and overlay.active == active then
+    return
+  end
+  overlay.style, overlay.active = style, active
+  local groups = {}
+  for from, to in style:gmatch("([^,:]+):([^,]+)") do
+    groups[from] = to
+  end
+  -- A float normally uses NormalFloat. Match the source window’s canvas,
+  -- while keeping any source remapping of the heading’s text highlight.
+  local normal = (not active and groups.NormalNC) or groups.Normal or (active and "Normal" or "NormalNC")
+  groups.Normal, groups.NormalNC, groups.NormalFloat = normal, normal, normal
+  local mappings = {}
+  for from, to in pairs(groups) do
+    mappings[#mappings + 1] = from .. ":" .. to
+  end
+  vim.wo[overlay.win].winhighlight = table.concat(mappings, ",")
+end
 
 local function hide(win)
   local overlay = overlays[win]
@@ -20,7 +51,7 @@ local function sync(win, source)
   if not source.buf then
     source.buf = api.nvim_create_buf(false, true)
     vim.bo[source.buf].bufhidden = "hide"
-    api.nvim_buf_set_lines(source.buf, 0, -1, false, { source.title })
+    paint(source)
   end
 
   -- Window-relative row 0 is the text area, below any existing winbar.
@@ -31,6 +62,7 @@ local function sync(win, source)
       api.nvim_win_set_width(overlay.win, width)
       overlay.width = width
     end
+    sync_style(win, overlay)
     return
   end
   hide(win)
@@ -49,8 +81,9 @@ local function sync(win, source)
     zindex = 45,
   })
   vim.wo[float].wrap = false
-  vim.wo[float].winhighlight = "Normal:SlackBufStickyHeading,NormalFloat:SlackBufStickyHeading"
+  vim.wo[float].winblend = 0
   overlays[win] = { win = float, buf = source.buf, width = width }
+  sync_style(win, overlays[win])
 end
 
 local function schedule()
@@ -75,13 +108,7 @@ local function schedule()
   end)
 end
 
-local function highlight()
-  api.nvim_set_hl(0, "SlackBufStickyHeading", { default = true, link = "WinBar" })
-end
-
 local group = api.nvim_create_augroup("SlackBufStickyHeading", { clear = true })
-highlight()
-api.nvim_create_autocmd("ColorScheme", { group = group, callback = highlight })
 api.nvim_create_autocmd({ "BufWinEnter", "BufWinLeave", "WinEnter", "WinClosed", "TabEnter" }, {
   group = group,
   callback = function(ev)
@@ -89,6 +116,7 @@ api.nvim_create_autocmd({ "BufWinEnter", "BufWinLeave", "WinEnter", "WinClosed",
       sources[ev.buf]
       or (ev.event == "WinClosed" and overlays[tonumber(ev.match)])
       or (ev.event == "TabEnter" and next(sources))
+      or (ev.event == "WinEnter" and next(overlays))
     then
       schedule()
     end
@@ -107,7 +135,7 @@ api.nvim_create_autocmd("WinScrolled", {
   end,
 })
 
-function M.set(buf, title)
+function M.set(buf, title, highlight)
   if vim.g.slackbuf_sticky_heading == false then
     return
   end
@@ -130,10 +158,10 @@ function M.set(buf, title)
       end,
     })
   end
-  if source.title ~= title then
-    source.title = title
+  if source.title ~= title or source.highlight ~= highlight then
+    source.title, source.highlight = title, highlight
     if source.buf then
-      api.nvim_buf_set_lines(source.buf, 0, -1, false, { title })
+      paint(source)
     end
     schedule()
   end
