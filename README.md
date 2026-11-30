@@ -36,6 +36,9 @@ To build the binary from source, run `go install ./cmd/slackbuf` with Go 1.26+.
   Joined channel names and IDs are cached under the same state directory in
   `channels`. SlackBuf shows the cached list while fetching a fresh snapshot.
   Neither cache includes message contents, unread state, or credentials.
+- The conversation or thread heading stays at the top after its first line
+  scrolls out of view. Set `vim.g.slackbuf_sticky_heading = false` before
+  opening SlackBuf to disable it.
 - Type below the message divider and use `:w` or `:SlackBufSend` to
   send. To opt out of the prompt, set `vim.g.slackbuf_confirm_send = false`.
   Bulk saves do not send drafts with confirmation off.

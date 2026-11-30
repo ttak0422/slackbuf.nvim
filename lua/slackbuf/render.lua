@@ -216,6 +216,10 @@ function M.home(workspace, rows, status, selected)
   return lines, items, section_rows, ranges, anchor or first or 1
 end
 
+function M.heading_group(screen)
+  return not screen.home and "Title" or nil
+end
+
 function M.rows(screen, conversation, workspace, names, has_thread_draft)
   local lines, items, highlights = {}, {}, {}
   local function add(text, group, item)
@@ -256,7 +260,7 @@ function M.rows(screen, conversation, workspace, names, has_thread_draft)
   if workspace and workspace ~= "" then
     heading = workspace .. " / " .. heading
   end
-  add(heading, "Title")
+  add(heading, M.heading_group(screen))
   local help, ranges = M.help(screen)
   add(help, "Comment")
   for _, range in ipairs(ranges) do

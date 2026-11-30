@@ -176,4 +176,134 @@ assert(
   end),
   "closed window left an idle Slack buffer"
 )
+-- Sticky heading geometry and lifecycle in a split with an existing winbar.
+local function flush_scroll()
+  if #api.nvim_list_uis() == 0 then
+    -- Headless Neovim does not emit WinScrolled.
+    api.nvim_exec_autocmds("WinEnter", { group = "SlackBufStickyHeading" })
+  end
+  vim.cmd.redraw()
+end
+local function float_for(parent)
+  for _, win in ipairs(api.nvim_tabpage_list_wins(0)) do
+    local cfg = api.nvim_win_get_config(win)
+    if cfg.relative == "win" and cfg.win == parent then
+      return win
+    end
+  end
+end
+
+local function wait_for(predicate)
+  assert(
+    vim.wait(1000, function()
+      vim.cmd.redraw()
+      return predicate()
+    end),
+    "sticky heading did not synchronize"
+  )
+end
+
+local function scroll_to(row)
+  api.nvim_win_set_cursor(0, { row, 0 })
+  vim.cmd.normal({ "zt", bang = true })
+  flush_scroll()
+end
+
+api.nvim_set_current_win(win_a)
+vim.wo[win_a].winbar = "Existing winbar"
+vim.wo[win_a].signcolumn = "yes"
+vim.wo[win_a].number = true
+vim.api.nvim_set_hl(0, "TestSlackNormal", { bg = 0x123456 })
+vim.api.nvim_set_hl(0, "TestSlackTitle", { fg = 0xFEDCBA, bold = true })
+vim.wo[win_a].winhighlight = "Normal:TestSlackNormal,Title:TestSlackTitle"
+local many = { convo_a }
+for i = 1, 100 do
+  many[#many + 1] = { id = "CSTICKY" .. i, name = "sticky-" .. i, kind = "public_channel" }
+end
+api.nvim_feedkeys("R", "xt", false)
+slack.event(last("conversations")[1], "conversations", { items = many })
+scroll_to(1)
+local inline_col = vim.fn.screenpos(win_a, 1, 1).col
+vim.wait(20, function()
+  return false
+end)
+assert(not float_for(win_a), "heading in the buffer must not be duplicated")
+scroll_to(40)
+wait_for(function()
+  return float_for(win_a)
+end)
+local floating = float_for(win_a)
+local overlay_buf = api.nvim_win_get_buf(floating)
+local function heading_group(buf, ns)
+  local namespace = api.nvim_get_namespaces()[ns]
+  for _, mark in ipairs(api.nvim_buf_get_extmarks(buf, namespace, { 0, 0 }, { 0, -1 }, { details = true })) do
+    if mark[4].line_hl_group then
+      return mark[4].line_hl_group
+    end
+  end
+end
+
+local function same_heading_style(float, group)
+  assert(heading_group(buf_a, "slackbuf-render") == group)
+  assert(heading_group(api.nvim_win_get_buf(float), "slackbuf-sticky") == group)
+  local winhighlight = vim.wo[float].winhighlight
+  assert(winhighlight:find("NormalFloat:TestSlackNormal", 1, true))
+  assert(winhighlight:find("Title:TestSlackTitle", 1, true))
+  assert(vim.wo[float].winblend == 0)
+end
+
+assert(body(overlay_buf) == "Workspace · Conversations")
+same_heading_style(floating, nil)
+assert(api.nvim_get_current_win() == win_a and not float_for(win_b))
+assert(vim.wo[win_a].winbar == "Existing winbar")
+local visible_row = vim.fn.screenpos(win_a, vim.fn.line("w0"), 1).row
+assert(api.nvim_win_get_position(floating)[1] + 1 == visible_row, "overlay must be below the existing winbar")
+assert(
+  api.nvim_win_get_position(win_a)[2] + api.nvim_win_get_config(floating).col + 1 == inline_col,
+  "overlay must start at the normal text column"
+)
+api.nvim_win_set_width(win_a, api.nvim_win_get_width(win_a) - 3)
+flush_scroll()
+wait_for(function()
+  return api.nvim_win_get_width(floating) == api.nvim_win_get_width(win_a) - vim.fn.getwininfo(win_a)[1].textoff
+end)
+vim.cmd.setlocal("nonumber signcolumn=no")
+flush_scroll()
+wait_for(function()
+  return api.nvim_win_get_config(floating).col == 0
+    and api.nvim_win_get_width(floating) == api.nvim_win_get_width(win_a)
+end)
+scroll_to(1)
+wait_for(function()
+  return not float_for(win_a)
+end)
+enter_row(buf_a, "#first")
+local messages = {}
+for i = 1, 100 do
+  messages[i] = message(("1700000000.%06d"):format(i), "long history " .. i)
+end
+slack.event(last("history")[1], "history", { messages = messages })
+scroll_to(40)
+wait_for(function()
+  return float_for(win_a) ~= nil
+end)
+assert(body(api.nvim_win_get_buf(float_for(win_a))) == "Workspace / #first")
+same_heading_style(float_for(win_a), "Title")
+enter_row(buf_a, "long history 1")
+slack.event(last("thread")[1], "thread", { messages = messages })
+scroll_to(40)
+wait_for(function()
+  local win = float_for(win_a)
+  return win and body(api.nvim_win_get_buf(win)):find("#first › Thread", 1, true)
+end)
+same_heading_style(float_for(win_a), "Title")
+api.nvim_win_set_buf(win_a, editor_a)
+wait_for(function()
+  return not float_for(win_a)
+end)
+api.nvim_buf_delete(buf_a, { force = true })
+wait_for(function()
+  return not api.nvim_buf_is_valid(overlay_buf)
+end)
+
 print("SlackBuf independent windows, thread responses and drafts checks passed")

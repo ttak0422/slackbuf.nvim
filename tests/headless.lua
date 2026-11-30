@@ -93,7 +93,7 @@ vim.cmd.SlackBufOpen()
 assert(calls[#calls][1] == "browser_workspaces" and #calls[#calls][2] == 1)
 local picker
 vim.ui.select = function(items, opts, callback)
-  assert(#items == 4 and opts.prompt == "Workspace · U123 · Choose a conversation")
+  assert(#items == 4 and opts.prompt == "Workspace · Choose a conversation")
   assert(opts.format_item(items[1]) == "#general" and opts.format_item(items[2]) == "#secret (private)")
   assert(opts.format_item(items[3]) == "Slack")
   assert(opts.format_item(items[4]) == "ドット")
