@@ -61,16 +61,31 @@ local convo_b = { id = "C2", name = "second", kind = "public_channel" }
 slack.event(home_a, "conversations", { items = { convo_a } })
 assert(api.nvim_get_current_win() == win_b, "a background response must not steal focus")
 assert(body(buf_b):find("Loading conversations", 1, true))
-slack.event(home_b, "conversations_page", { items = { convo_b } })
+local cached_b = vim.tbl_extend("force", convo_b, { id = "COLD" })
+slack.event(home_b, "conversations_page", { items = { cached_b } })
 assert(not body(buf_b):find("Loading conversations", 1, true), "warm list must not reserve temporary rows")
 local warm = body(buf_b)
+api.nvim_win_set_cursor(win_b, { 2, 5 }) -- The cursor is on the help row, not a selectable item.
+local position = vim.fn.winsaveview()
+local tick = api.nvim_buf_get_changedtick(buf_b)
+local ns = api.nvim_get_namespaces()["slackbuf-render"]
+local spinner_ns = api.nvim_get_namespaces()["slackbuf-spinner"]
+local marks = api.nvim_buf_get_extmarks(buf_b, ns, 0, -1, {})
+assert(#api.nvim_buf_get_extmarks(buf_b, spinner_ns, 0, -1, {}) == 0, "warm refresh must not animate")
 slack.event(home_b, "conversations", { items = { convo_b } })
-assert(body(buf_b) == warm, "an unchanged snapshot must not shift the warm list")
+assert(body(buf_b) == warm and api.nvim_buf_get_changedtick(buf_b) == tick, "identical snapshot must not repaint")
+assert(vim.deep_equal(vim.fn.winsaveview(), position), "identical snapshot must not move the cursor or viewport")
+assert(
+  vim.deep_equal(api.nvim_buf_get_extmarks(buf_b, ns, 0, -1, {}), marks),
+  "identical snapshot must not replace marks"
+)
+
 assert(body(buf_a):find("#first", 1, true) and not body(buf_a):find("#second", 1, true))
 assert(body(buf_b):find("#second", 1, true) and not body(buf_b):find("#first", 1, true))
 
 enter_row(buf_b, "#second")
 local history_b = last("history")
+assert(history_b[2] == "C2", "an identical label must use the fresh conversation ID")
 api.nvim_set_current_win(win_a)
 enter_row(buf_a, "#first")
 local history_a = last("history")
@@ -216,6 +231,15 @@ vim.wo[win_a].number = true
 vim.api.nvim_set_hl(0, "TestSlackNormal", { bg = 0x123456 })
 vim.api.nvim_set_hl(0, "TestSlackTitle", { fg = 0xFEDCBA, bold = true })
 vim.wo[win_a].winhighlight = "Normal:TestSlackNormal,Title:TestSlackTitle"
+api.nvim_win_set_cursor(win_a, { 2, 5 })
+local before_refresh = vim.fn.winsaveview()
+local before_tick = api.nvim_buf_get_changedtick(buf_a)
+api.nvim_feedkeys("R", "xt", false)
+local refreshed = last("conversations")[1]
+assert(vim.deep_equal(vim.fn.winsaveview(), before_refresh) and api.nvim_buf_get_changedtick(buf_a) == before_tick)
+local unread = vim.tbl_extend("force", convo_a, { has_unread = true })
+slack.event(refreshed, "conversations", { items = { unread } })
+assert(body(buf_a):find("● #first", 1, true) and api.nvim_buf_get_changedtick(buf_a) > before_tick)
 local many = { convo_a }
 for i = 1, 100 do
   many[#many + 1] = { id = "CSTICKY" .. i, name = "sticky-" .. i, kind = "public_channel" }

@@ -533,14 +533,28 @@ function View:paint_home(rows, status, loading)
   if not self:valid() or not self.screen or not self.screen.home then
     return
   end
-  self.screen.loading = loading == true
+  local screen = self.screen
+  screen.loading = loading == true and status ~= nil
   local item = self:home_item()
-  local position = item and vim.fn.winsaveview()
   if item then
     self.home_anchor = item.id
   end
   local lines, items, section_rows, ranges, cursor_row = render.home(self.workspace, rows, status, self.home_anchor)
   self.items, self.home_row = items, cursor_row
+  -- A fresh snapshot can change the target behind a row without changing
+  -- its label. Always replace the item map, but leave an identical buffer
+  -- (including cursor, view and extmarks) completely alone.
+  if
+    screen.painted_buf == self.buf
+    and screen.painted_tick == api.nvim_buf_get_changedtick(self.buf)
+    and vim.deep_equal(lines, screen.painted_lines)
+  then
+    if screen.loading ~= (self.stop_spinner ~= nil) then
+      self:loading(screen.loading, 3)
+    end
+    return
+  end
+  local position = item and vim.fn.winsaveview()
   self.painting = true
   vim.bo[self.buf].buftype = "nofile"
   vim.bo[self.buf].modifiable = true
@@ -559,7 +573,10 @@ function View:paint_home(rows, status, loading)
   vim.bo[self.buf].modified = false
   vim.bo[self.buf].modifiable = false
   self.painting = false
-  self:loading(loading, status and 3 or 0)
+  screen.painted_buf, screen.painted_tick, screen.painted_lines =
+    self.buf, api.nvim_buf_get_changedtick(self.buf), lines
+  -- A cached list is immediately usable; animate only a cold loading row.
+  self:loading(screen.loading, 3)
   if self:visible() then
     if position and items[cursor_row] and items[cursor_row].id == item.id then
       position.topline = math.max(1, position.topline + cursor_row - position.lnum)
@@ -583,9 +600,10 @@ function View:show_home(rows, status, workspace, preferred, selected)
   end
   self.workspace = workspace
   self:ensure_buffer()
+  local was_visible = self:visible()
   self:paint_home(rows, status, true)
   self:focus(preferred)
-  if self:visible() then
+  if not was_visible and self:visible() then
     api.nvim_win_set_cursor(0, { self.home_row, 0 })
   end
 end
