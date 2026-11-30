@@ -145,7 +145,7 @@ func (a *adapter) beginLogin(h sdk.Host, id int, timeout time.Duration, connect 
 		session, saved, err := connect(ctx)
 		if err == nil {
 			if root, stateErr := stateRoot(); stateErr == nil {
-				session.EnableDMCache(root)
+				session.EnableCatalogCache(root)
 			}
 		}
 		a.mu.Lock()
@@ -234,7 +234,7 @@ func (a *adapter) cancelConversations(_ context.Context, _ sdk.Host, args []any)
 type streamCatalog func(context.Context, core.Session, func(core.ConversationList)) (core.ConversationList, error)
 
 func (a *adapter) conversations(_ context.Context, h sdk.Host, args []any) (any, error) {
-	return a.catalog(h, args, 20*time.Second, a.client.StreamConversations, false)
+	return a.catalog(h, args, 20*time.Second, a.client.SnapshotConversations, false)
 }
 
 func (a *adapter) allConversations(_ context.Context, h sdk.Host, args []any) (any, error) {

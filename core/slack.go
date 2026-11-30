@@ -32,12 +32,13 @@ type Client struct {
 }
 
 type Session struct {
-	token      string
-	cookie     string
-	oauth      *oauthSession
-	dmActivity *sync.Map
-	dmCache    string
-	Workspace  Workspace
+	token        string
+	cookie       string
+	oauth        *oauthSession
+	dmActivity   *sync.Map
+	dmCache      string
+	channelCache string
+	Workspace    Workspace
 }
 
 type Workspace struct {
@@ -147,23 +148,44 @@ func (c *Client) Conversations(ctx context.Context, s Session) (ConversationList
 
 // StreamConversations emits page deltas before returning the complete snapshot.
 func (c *Client) StreamConversations(ctx context.Context, s Session, emit func(ConversationList)) (ConversationList, error) {
-	return c.streamConversations(ctx, s, emit, false)
+	return c.streamConversations(ctx, s, emit, false, false)
+}
+
+// SnapshotConversations emits at most one cached catalog, before any network
+// requests. The next update is the exact, complete result from Slack.
+func (c *Client) SnapshotConversations(ctx context.Context, s Session, emitCached func(ConversationList)) (ConversationList, error) {
+	return c.streamConversations(ctx, s, emitCached, false, true)
 }
 
 // StreamAllConversations provides an explicit recovery path for known DMs
 // when Slack's directory or conversation activity metadata is incomplete.
 func (c *Client) StreamAllConversations(ctx context.Context, s Session, emit func(ConversationList)) (ConversationList, error) {
-	return c.streamConversations(ctx, s, emit, true)
+	return c.streamConversations(ctx, s, emit, true, false)
 }
 
-func (c *Client) streamConversations(ctx context.Context, s Session, emit func(ConversationList), includeUnverified bool) (ConversationList, error) {
+func (c *Client) streamConversations(ctx context.Context, s Session, emit func(ConversationList), includeUnverified, snapshot bool) (ConversationList, error) {
 	if !s.LoggedIn() {
 		return ConversationList{}, errors.New("login first with :SlackBufWorkspace")
 	}
 	list := ConversationList{Items: []Conversation{}}
 	seen, needed := map[string]bool{}, map[string]bool{}
 	hasChannels := false
-	cached := s.cachedDMs(emit)
+	var cached map[string]dmCacheRow
+	if snapshot {
+		cached = s.cachedDMs(nil)
+		if emit != nil {
+			items := s.cachedChannels()
+			for id, row := range cached {
+				items = append(items, Conversation{ID: id, User: row.User, Name: row.Name, Kind: "im", IsIM: true})
+			}
+			if len(items) > 0 {
+				emit(ConversationList{Items: items})
+			}
+		}
+		emit = nil
+	} else {
+		cached = s.cachedDMs(emit)
+	}
 	for _, category := range []string{"im", "public_channel", "private_channel"} {
 		q := url.Values{"types": {category}, "limit": {"200"}}
 		err := c.pages(ctx, "/api/users.conversations", q, s, func(out result) bool {
@@ -218,6 +240,7 @@ func (c *Client) streamConversations(ctx context.Context, s Session, emit func(C
 			return ConversationList{}, err
 		}
 	}
+	s.saveChannels(list.Items)
 	names := map[string]string{}
 	if len(needed) > 0 || hasChannels {
 		// Bound the optional directory work so it cannot consume the entire

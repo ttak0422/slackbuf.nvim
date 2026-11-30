@@ -398,7 +398,7 @@ function M.home(preferred, pane)
   end
   view:show_home(
     catalog.rows(data),
-    "Loading conversations…",
+    next(data.items) == nil and "Loading conversations…" or nil,
     workspace,
     pane_origin(pane, preferred),
     pane.selected and pane.selected.id
@@ -716,7 +716,7 @@ function M.event(id, kind, payload, cached)
     end
     if kind == "conversations_page" then
       catalog.merge(data, payload, false)
-      view:paint_home(catalog.rows(data), "Loading conversations…", true)
+      view:paint_home(catalog.rows(data), next(data.items) == nil and "Loading conversations…" or nil, true)
     elseif kind == "conversations" and type(payload.items) == "table" then
       catalog.merge(data, payload, true)
       picker_cache = payload
