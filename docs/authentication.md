@@ -3,7 +3,10 @@
 ## Slack desktop (macOS)
 
 Run `:SlackBuf`, discover signed-in workspaces, and choose one. macOS may
-request Keychain access. The desktop session stays in memory. Previously saved
+request Keychain access. The desktop session stays in memory. SlackBuf remembers
+only the last selected workspace, account, and desktop profile to reconnect on
+the next launch. Press `W` in the conversation list or run `:SlackBufWorkspace`
+to choose again. `:SlackBufLogout` forgets the selection. Previously saved
 browser sessions are read from Keychain and can be removed with `:SlackBufLogout`.
 SlackBuf does not prompt for a browser token or session cookie. On other
 platforms, use OAuth for new connections.

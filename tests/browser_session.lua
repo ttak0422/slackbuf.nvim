@@ -1,3 +1,11 @@
+local state_dir = vim.fn.tempname()
+vim.env.XDG_STATE_HOME = state_dir
+vim.api.nvim_create_autocmd("VimLeavePre", {
+  once = true,
+  callback = function()
+    vim.fn.delete(state_dir, "rf")
+  end,
+})
 vim.opt.rtp:prepend(vim.fn.getcwd())
 vim.cmd.runtime("plugin/slackbuf.lua")
 assert(vim.fn.exists(":SlackBufWorkspace") == 2)
@@ -63,9 +71,55 @@ assert(rows[1].label == "Personal · Slack Desktop" and rows[2].label == "Person
 require("slackbuf").event(calls[#calls].args[1], "logged_in", { id = "T2", name = "Personal", user_id = "U123" })
 assert(calls[#calls].method == "conversations", "selected workspace did not open")
 
+local state = require("slackbuf.workspace_state")
+local remembered = assert(state.load())
+assert(remembered.team == "T2" and remembered.profile == "Mac App Store" and remembered.user == "U123")
+local filename = vim.fs.joinpath(state_dir, "slackbuf", "last-desktop-workspace.json")
+local stored = vim.json.decode(table.concat(vim.fn.readfile(filename)))
+assert(vim.tbl_count(stored) == 3, "save identifiers only")
+
+local function restart()
+  vim.cmd.enew()
+  package.loaded.slackbuf = nil
+  vim.cmd.SlackBuf()
+  assert(calls[#calls].method == "login_desktop", "restart should skip discovery for remembered workspace")
+  assert(calls[#calls].args[2] == "T2" and calls[#calls].args[3] == "Mac App Store")
+  return require("slackbuf")
+end
+
+local adapter = restart()
+adapter.event(calls[#calls].args[1], "login_error", "profile unavailable")
+assert(
+  vim.wait(1000, function()
+    return calls[#calls].method == "browser_workspaces"
+  end),
+  "failed restore should fall back to the workspace picker"
+)
+pick("browser_workspaces", {}, nil)
+
+adapter = restart()
+adapter.event(calls[#calls].args[1], "logged_in", { id = "T2", name = "Personal", user_id = "U999" })
+assert(
+  vim.wait(1000, function()
+    return calls[#calls].method == "browser_workspaces"
+  end),
+  "auto-select must not enter a different account"
+)
+pick("browser_workspaces", {}, nil)
+
+adapter = restart()
+adapter.event(calls[#calls].args[1], "logged_in", { id = "T2", name = "Personal", user_id = "U123" })
+assert(calls[#calls].method == "conversations")
+local help = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+assert(help:find("W Change Workspace", 1, true))
+vim.api.nvim_feedkeys("W", "xt", false)
+assert(calls[#calls].method == "browser_workspaces", "W should open the explicit workspace picker")
+pick("browser_workspaces", {}, nil)
+
 vim.cmd.SlackBufLogout()
 assert(calls[#calls].method == "logout")
 require("slackbuf").event(calls[#calls].args[1], "logged_out", "")
+assert(not state.load(), "logout should also forget the remembered workspace")
 vim.fn.has = function(feature)
   return feature == "mac" and 0 or real_has(feature)
 end

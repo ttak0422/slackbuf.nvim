@@ -197,6 +197,7 @@ function View:ensure_buffer()
       R = { "refresh", "Refresh messages" },
       n = { "more", "Load older messages" },
       N = { "new_dm", "Start a Slack DM" },
+      W = { "change_workspace", "Change Slack workspace" },
       q = { "close", "Close Slack view" },
     }
     for key, action in pairs(mappings) do
@@ -206,7 +207,7 @@ function View:ensure_buffer()
         if
           (on_input and (key == "R" or key == "n" or key == "<CR>"))
           or (key == "n" and self.screen and self.screen.root)
-          or (key == "N" and not (self.screen and self.screen.home))
+          or ((key == "N" or key == "W") and not (self.screen and self.screen.home))
         then
           -- Browsing shortcuts must not override Vim's normal editing
           -- commands on the input lines.
@@ -451,6 +452,12 @@ function View:avatars_done(id, payload)
         self:request_avatars()
       end
     end)
+  end
+end
+
+function View:change_workspace()
+  if self:visible() and self.screen and self.screen.home then
+    self.io.change_workspace()
   end
 end
 
