@@ -45,6 +45,13 @@ function M.label(conversation)
   return name == "" and "Unknown DM" or name
 end
 
+-- This is the root message's count, not the conversation-wide unread flag.
+function M.thread_unread(message)
+  return (message.thread_ts == nil or message.thread_ts == message.ts)
+    and type(message.unread_count) == "number"
+    and message.unread_count > 0
+end
+
 function M.catalog_label(conversation)
   local name = M.label(conversation)
   return conversation.has_unread == true and ("● " .. name) or name
@@ -330,9 +337,14 @@ function M.rows(screen, conversation, workspace, names, has_thread_draft)
       local count = type(item.reply_count) == "number" and item.reply_count or 0
       if count > 0 then
         local replies = indent .. "↳ " .. count .. (count == 1 and " reply" or " replies")
-        add(replies .. (draft and " (Draft)" or ""), "DiagnosticInfo", item)
+        local label = replies .. (draft and " (Draft)" or "")
+        local unread = M.thread_unread(item)
+        add(label .. (unread and "  ● Unread" or ""), "DiagnosticInfo", item)
         if draft then
-          color("DiagnosticWarn", #replies + 1, #lines[#lines])
+          color("DiagnosticWarn", #replies + 1, #label)
+        end
+        if unread then
+          color("DiagnosticWarn", #label + 2, #lines[#lines])
         end
       elseif draft then
         add(indent .. "↳ Draft", "DiagnosticWarn", item)

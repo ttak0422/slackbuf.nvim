@@ -1,4 +1,5 @@
 local ts = require("slackbuf.timestamp")
+local thread_unread = require("slackbuf.render").thread_unread
 local parts, before = ts.parts, ts.before
 local M = {}
 local metadata_overlap = 10
@@ -8,7 +9,9 @@ local function same_reactions(a, b)
 end
 
 local function same_reply_meta(a, b)
-  return (a.reply_count or 0) == (b.reply_count or 0) and a.latest_reply == b.latest_reply
+  return (a.reply_count or 0) == (b.reply_count or 0)
+    and a.latest_reply == b.latest_reply
+    and thread_unread(a) == thread_unread(b)
 end
 
 local function interval()
@@ -62,10 +65,11 @@ function M.apply(view)
       end
       -- A reply changes its parent's metadata, not the parent's timestamp.
       if not view.screen.root then
-        if (existing.reply_count or 0) ~= (item.reply_count or 0) then
+        if (existing.reply_count or 0) ~= (item.reply_count or 0) or thread_unread(existing) ~= thread_unread(item) then
           labels_changed = true
         end
         existing.reply_count, existing.latest_reply = item.reply_count, item.latest_reply
+        existing.unread_count = item.unread_count
       end
     end
   end

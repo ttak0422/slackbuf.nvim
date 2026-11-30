@@ -109,6 +109,18 @@ poll.tick(view)
 local unchanged_tick = vim.api.nvim_buf_get_changedtick(0)
 reply("delta", { messages = { { text = "initial", ts = "9.000001", reply_count = 2, latest_reply = "11.000003" } } })
 assert(vim.api.nvim_buf_get_changedtick(0) == unchanged_tick, "unchanged metadata must not repaint")
+view.poll_next = 0
+poll.tick(view)
+reply("delta", { messages = {
+  { ts = "9.000001", reply_count = 2, latest_reply = "11.000003", unread_count = 1 },
+} })
+assert(has("↳ 2 replies  ● Unread"), "unread metadata alone must update the reply label")
+view.poll_next = 0
+poll.tick(view)
+reply("delta", { messages = {
+  { ts = "9.000001", reply_count = 2, latest_reply = "11.000003", unread_count = 0 },
+} })
+assert(not has("● Unread"), "an explicit read state must clear the reply label")
 vim.api.nvim_get_mode = function()
   return { mode = "i" }
 end

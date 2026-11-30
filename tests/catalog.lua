@@ -17,6 +17,30 @@ assert(lines[4] == "Loading…")
 assert(table.concat(lines, "\n"):find("● #general", 1, true))
 assert(render.label(rows[2]) == "Avery", "conversation heading should not use the unread catalog label")
 
+for _, conversation in ipairs({ channel, rows[2] }) do
+  local rendered = render.rows(
+    {
+      messages = {
+        { ts = "1.000001", reply_count = 6, unread_count = 2 },
+        { ts = "1.000002", reply_count = 2, unread_count = 0 },
+        { ts = "1.000003", reply_count = 3 },
+        { ts = "1.000004", thread_ts = "1.000001", reply_count = 4, unread_count = 2 },
+      },
+    },
+    conversation,
+    "Workspace",
+    nil,
+
+    function(root)
+      return root == "1.000001"
+    end
+  )
+  local text = table.concat(rendered, "\n")
+  assert(text:find("↳ 6 replies (Draft)  ● Unread", 1, true))
+  local _, markers = text:gsub("● Unread", "")
+  assert(markers == 1, "only a root with explicit unread evidence may show the indicator")
+end
+
 catalog.merge(data, { items = { channel } }, true)
 rows = catalog.rows(data)
 assert(#rows == 1 and rows[1].id == "C3" and not next(data.names), "a complete snapshot replaces stale entries")

@@ -174,6 +174,23 @@ func TestDMThreadsAndExplicitPost(t *testing.T) {
 	}
 }
 
+func TestHistoryPreservesThreadUnreadEvidence(t *testing.T) {
+	c := fixtureClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/conversations.history" {
+			t.Errorf("unexpected request for unread evidence: %s", r.URL.Path)
+		}
+		fmt.Fprint(w, `{"ok":true,"messages":[{"ts":"3.000001","reply_count":2,"unread_count":1},{"ts":"2.000001","reply_count":2,"unread_count":0},{"ts":"1.000001","reply_count":2}]}`)
+	})
+	page, err := c.HistoryPage(context.Background(), fixtureSession, "D1", "")
+	if err != nil || len(page.Messages) != 3 {
+		t.Fatalf("history: %+v, %v", page, err)
+	}
+	a, b, missing := page.Messages[0].UnreadCount, page.Messages[1].UnreadCount, page.Messages[2].UnreadCount
+	if a == nil || *a != 1 || b == nil || *b != 0 || missing != nil {
+		t.Fatalf("history discarded unread evidence: %+v", page.Messages)
+	}
+}
+
 func TestHistoryPageFallsBackToTimeBoundary(t *testing.T) {
 	c := fixtureClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/conversations.history" || r.URL.Query().Get("limit") != "30" ||

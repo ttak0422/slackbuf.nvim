@@ -100,6 +100,7 @@ type Message struct {
 	ThreadTS    string       `json:"thread_ts,omitempty"`
 	Replies     *int         `json:"reply_count,omitempty"`
 	LatestReply string       `json:"latest_reply,omitempty"`
+	UnreadCount *int         `json:"unread_count,omitempty"`
 }
 
 type result struct {
