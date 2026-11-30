@@ -47,8 +47,9 @@ end
 
 local win_a, editor_a = api.nvim_get_current_win(), api.nvim_get_current_buf()
 vim.cmd.SlackBuf()
-slack.event(last("browser_workspaces")[1], "logged_in", { id = "T1", name = "Workspace" })
+slack.event(last("browser_workspaces")[1], "logged_in", { id = "T1", name = "Workspace", user_id = "USELF" })
 local home_a, buf_a = last("conversations")[1], api.nvim_get_current_buf()
+assert(api.nvim_buf_get_lines(buf_a, 0, 1, false)[1] == "Workspace · Conversations")
 vim.cmd.vnew()
 local win_b, editor_b = api.nvim_get_current_win(), api.nvim_get_current_buf()
 vim.cmd.SlackBuf()
@@ -76,6 +77,7 @@ local history_a = last("history")
 assert(history_a[2] == "C1" and history_b[2] == "C2")
 slack.event(history_b[1], "history", { messages = { message("2.000001", "second root") } })
 slack.event(history_a[1], "history", { messages = { message("1.000001", "first root") } })
+assert(api.nvim_buf_get_lines(buf_a, 0, 1, false)[1] == "Workspace / #first")
 enter_row(buf_a, "first root")
 local thread_a = last("thread")
 api.nvim_set_current_win(win_b)
@@ -89,6 +91,7 @@ slack.event(thread_b[1], "thread", {
 slack.event(thread_a[1], "thread", {
   messages = { message("1.000001", "first root"), message("1.000002", "first reply") },
 })
+assert(api.nvim_buf_get_lines(buf_a, 0, 1, false)[1]:match("^Workspace / #first › Thread"))
 assert(body(buf_a):find("first reply", 1, true) and not body(buf_a):find("second reply", 1, true))
 assert(body(buf_b):find("second reply", 1, true) and not body(buf_b):find("first reply", 1, true))
 api.nvim_buf_set_lines(buf_b, -2, -1, false, { "unsent second draft" })

@@ -666,9 +666,8 @@ function M.event(id, kind, payload, cached)
       end
       workspace = plain(payload.name)
       if workspace == "" then
-        workspace = plain(payload.id)
+        workspace = "Slack"
       end
-      workspace = workspace .. " · " .. plain(payload.user_id)
       if origin and api.nvim_win_is_valid(origin.win) then
         M.home(origin)
       end
