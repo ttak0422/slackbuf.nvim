@@ -3,6 +3,7 @@ local render = require("slackbuf.render")
 local avatar = require("slackbuf.avatar")
 local poll = require("slackbuf.poll")
 local spinner = require("slackbuf.spinner")
+local sticky = require("slackbuf.sticky")
 local pages = require("slackbuf.message_pages")
 local api = vim.api
 local M = {}
@@ -372,6 +373,7 @@ function View:paint()
   vim.bo[self.buf].modifiable = true
   vim.bo[self.buf].undolevels = -1
   api.nvim_buf_set_lines(self.buf, 0, -1, false, lines)
+  sticky.set(self.buf, lines[1])
   self.painting = false
   api.nvim_buf_clear_namespace(self.buf, ns, 0, -1)
   draft.hint = nil
@@ -544,6 +546,7 @@ function View:paint_home(rows, status, loading)
   vim.bo[self.buf].modifiable = true
   vim.bo[self.buf].undolevels = -1
   api.nvim_buf_set_lines(self.buf, 0, -1, false, lines)
+  sticky.set(self.buf, lines[1])
   api.nvim_buf_clear_namespace(self.buf, ns, 0, -1)
   api.nvim_buf_clear_namespace(self.buf, avatar_ns, 0, -1)
   for _, row in ipairs(section_rows) do
