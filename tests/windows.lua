@@ -87,6 +87,39 @@ slack.event(thread_a[1], "thread", {
 assert(body(buf_a):find("first reply", 1, true) and not body(buf_a):find("second reply", 1, true))
 assert(body(buf_b):find("second reply", 1, true) and not body(buf_b):find("first reply", 1, true))
 api.nvim_buf_set_lines(buf_b, -2, -1, false, { "unsent second draft" })
+local previous_confirm = vim.fn.confirm
+vim.fn.confirm = function()
+  error("Switching between a thread and history should not ask to discard")
+end
+vim.api.nvim_feedkeys("-", "xt", false)
+assert(not body(buf_b):find("unsent second draft", 1, true), "thread draft leaked to the channel composer")
+api.nvim_buf_set_lines(buf_b, -2, -1, false, { "separate parent draft" })
+enter_row(buf_b, "second root")
+local resumed = last("thread")
+assert(resumed[1] ~= thread_b[1] and resumed[2] == "C2" and resumed[3] == "2.000001")
+slack.event(thread_b[1], "thread", { messages = { message("2.000003", "stale reply") } })
+slack.event(resumed[1], "thread", { messages = { message("2.000001", "second root") } })
+assert(body(buf_b):find("unsent second draft", 1, true), "same thread must restore its draft after reload")
+assert(not body(buf_b):find("separate parent draft", 1, true) and not body(buf_b):find("stale reply", 1, true))
+assert(vim.bo[buf_b].modified and not body(buf_a):find("unsent second draft", 1, true))
+vim.api.nvim_feedkeys("-", "xt", false)
+assert(body(buf_b):find("separate parent draft", 1, true), "parent has its own independent draft")
+api.nvim_buf_set_lines(buf_b, -2, -1, false, { "" })
+-- The parked thread draft, not a current edit, must block logout.
+vim.cmd.SlackBufLogout()
+assert(notices[#notices] == "Finish or discard Slack drafts in all windows first")
+vim.api.nvim_feedkeys("-", "xt", false)
+slack.event(last("conversations")[1], "conversations", { items = { convo_b } })
+enter_row(buf_b, "#second")
+slack.event(last("history")[1], "history", { messages = { message("2.000001", "second root") } })
+enter_row(buf_b, "second root")
+slack.event(last("thread")[1], "thread", { messages = { message("2.000001", "second root") } })
+assert(body(buf_b):find("unsent second draft", 1, true))
+for _, call in ipairs(calls) do
+  assert(call.method ~= "post", "navigating drafts must never send")
+end
+vim.fn.confirm = previous_confirm
+
 api.nvim_set_current_win(win_a)
 vim.cmd.SlackBufLogout()
 assert(notices[#notices] == "Finish or discard Slack drafts in all windows first")
