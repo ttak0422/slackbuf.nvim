@@ -211,6 +211,8 @@ end
 
 api.nvim_set_current_win(win_a)
 vim.wo[win_a].winbar = "Existing winbar"
+vim.wo[win_a].signcolumn = "yes"
+vim.wo[win_a].number = true
 vim.api.nvim_set_hl(0, "TestSlackNormal", { bg = 0x123456 })
 vim.api.nvim_set_hl(0, "TestSlackTitle", { fg = 0xFEDCBA, bold = true })
 vim.wo[win_a].winhighlight = "Normal:TestSlackNormal,Title:TestSlackTitle"
@@ -221,6 +223,7 @@ end
 api.nvim_feedkeys("R", "xt", false)
 slack.event(last("conversations")[1], "conversations", { items = many })
 scroll_to(1)
+local inline_col = vim.fn.screenpos(win_a, 1, 1).col
 vim.wait(20, function()
   return false
 end)
@@ -255,10 +258,20 @@ assert(api.nvim_get_current_win() == win_a and not float_for(win_b))
 assert(vim.wo[win_a].winbar == "Existing winbar")
 local visible_row = vim.fn.screenpos(win_a, vim.fn.line("w0"), 1).row
 assert(api.nvim_win_get_position(floating)[1] + 1 == visible_row, "overlay must be below the existing winbar")
+assert(
+  api.nvim_win_get_position(win_a)[2] + api.nvim_win_get_config(floating).col + 1 == inline_col,
+  "overlay must start at the normal text column"
+)
 api.nvim_win_set_width(win_a, api.nvim_win_get_width(win_a) - 3)
 flush_scroll()
 wait_for(function()
-  return api.nvim_win_get_width(floating) == api.nvim_win_get_width(win_a)
+  return api.nvim_win_get_width(floating) == api.nvim_win_get_width(win_a) - vim.fn.getwininfo(win_a)[1].textoff
+end)
+vim.cmd.setlocal("nonumber signcolumn=no")
+flush_scroll()
+wait_for(function()
+  return api.nvim_win_get_config(floating).col == 0
+    and api.nvim_win_get_width(floating) == api.nvim_win_get_width(win_a)
 end)
 scroll_to(1)
 wait_for(function()

@@ -48,6 +48,13 @@ local function sync(win, source)
     hide(win)
     return
   end
+  -- Start at the buffer text, not at the window’s sign/number gutter.
+  local col = vim.fn.getwininfo(win)[1].textoff
+  local width = api.nvim_win_get_width(win) - col
+  if width < 1 then
+    hide(win)
+    return
+  end
   if not source.buf then
     source.buf = api.nvim_create_buf(false, true)
     vim.bo[source.buf].bufhidden = "hide"
@@ -55,12 +62,11 @@ local function sync(win, source)
   end
 
   -- Window-relative row 0 is the text area, below any existing winbar.
-  local width = api.nvim_win_get_width(win)
   local overlay = overlays[win]
   if overlay and overlay.buf == source.buf and api.nvim_win_is_valid(overlay.win) then
-    if overlay.width ~= width then
-      api.nvim_win_set_width(overlay.win, width)
-      overlay.width = width
+    if overlay.col ~= col or overlay.width ~= width then
+      api.nvim_win_set_config(overlay.win, { relative = "win", win = win, row = 0, col = col, width = width })
+      overlay.col, overlay.width = col, width
     end
     sync_style(win, overlay)
     return
@@ -70,7 +76,7 @@ local function sync(win, source)
     relative = "win",
     win = win,
     row = 0,
-    col = 0,
+    col = col,
     width = width,
     height = 1,
     style = "minimal",
@@ -82,7 +88,7 @@ local function sync(win, source)
   })
   vim.wo[float].wrap = false
   vim.wo[float].winblend = 0
-  overlays[win] = { win = float, buf = source.buf, width = width }
+  overlays[win] = { win = float, buf = source.buf, col = col, width = width }
   sync_style(win, overlays[win])
 end
 
@@ -118,6 +124,15 @@ api.nvim_create_autocmd({ "BufWinEnter", "BufWinLeave", "WinEnter", "WinClosed",
       or (ev.event == "TabEnter" and next(sources))
       or (ev.event == "WinEnter" and next(overlays))
     then
+      schedule()
+    end
+  end,
+})
+api.nvim_create_autocmd("OptionSet", {
+  group = group,
+  pattern = { "number", "relativenumber", "numberwidth", "signcolumn", "foldcolumn", "statuscolumn" },
+  callback = function()
+    if next(overlays) then
       schedule()
     end
   end,
