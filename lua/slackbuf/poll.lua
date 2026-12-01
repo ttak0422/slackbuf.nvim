@@ -8,10 +8,11 @@ local function same_reactions(a, b)
   return vim.deep_equal(a.reactions or {}, b.reactions or {})
 end
 
-local function same_reply_meta(a, b)
+local function same_reply_meta(view, a, b)
   return (a.reply_count or 0) == (b.reply_count or 0)
     and a.latest_reply == b.latest_reply
     and thread_unread(a) == thread_unread(b)
+    and ((a.unread_count == nil) == (b.unread_count == nil) or not view:local_thread_unread(a))
 end
 
 local function interval()
@@ -65,7 +66,7 @@ function M.apply(view)
       end
       -- A reply changes its parent's metadata, not the parent's timestamp.
       if not view.screen.root then
-        if (existing.reply_count or 0) ~= (item.reply_count or 0) or thread_unread(existing) ~= thread_unread(item) then
+        if not same_reply_meta(view, existing, item) then
           labels_changed = true
         end
         existing.reply_count, existing.latest_reply = item.reply_count, item.latest_reply
@@ -246,7 +247,7 @@ function M.event(view, id, kind, payload)
       item
       and not existing.literal
       and same_reactions(item, existing)
-      and (view.screen.root or same_reply_meta(item, existing))
+      and (view.screen.root or same_reply_meta(view, item, existing))
     then
       request.items[existing.ts] = nil
     end

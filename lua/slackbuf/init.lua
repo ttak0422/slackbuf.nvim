@@ -1,6 +1,7 @@
 local M = {}
 local catalog = require("slackbuf.catalog")
 local workspace_state = require("slackbuf.workspace_state")
+local thread_read = require("slackbuf.thread_read_state")
 local spinner = require("slackbuf.spinner")
 local seq, login_id, picker_id = 0, nil, nil
 local picker_origin, picker_pane, login_origin
@@ -9,7 +10,7 @@ local waiting_picker
 local picker_data, picker_cache, people_cache, dm_open
 local panes, homes = {}, {}
 local picker_keys = vim.api.nvim_create_namespace("slackbuf-picker-wait")
-local workspace, logout_id
+local workspace, logout_id, read_account
 
 local function next_id()
   seq = seq + 1
@@ -59,6 +60,9 @@ local function pane_for(origin)
     send = send,
     tell = tell,
     next = next_id,
+    read_account = function()
+      return read_account
+    end,
     home = function()
       M.home(nil, pane)
     end,
@@ -181,7 +185,7 @@ end
 local function clear_view()
   clear_picker()
   M.cancel_dm()
-  workspace, picker_cache, people_cache = nil, nil, nil
+  workspace, picker_cache, people_cache, read_account = nil, nil, nil, nil
   for win, pane in pairs(panes) do
     M.cancel_home(pane)
     pane.view:reset()
@@ -664,6 +668,7 @@ function M.event(id, kind, payload, cached)
       if desktop and not desktop.restoring and payload.id == desktop.team then
         workspace_state.save(desktop.team, desktop.profile, payload.user_id)
       end
+      read_account = thread_read.account(payload.id, payload.user_id)
       workspace = plain(payload.name)
       if workspace == "" then
         workspace = "Slack"

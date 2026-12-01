@@ -5,6 +5,7 @@ local poll = require("slackbuf.poll")
 local spinner = require("slackbuf.spinner")
 local sticky = require("slackbuf.sticky")
 local pages = require("slackbuf.message_pages")
+local thread_read = require("slackbuf.thread_read_state")
 local api = vim.api
 local M = {}
 local View = {}
@@ -329,6 +330,11 @@ function View:loading(on, row)
   end)
 end
 
+function View:local_thread_unread(item)
+  local account = self.io.read_account and self.io.read_account()
+  return account ~= nil and thread_read.unread(account, self.conversation.id, item)
+end
+
 function View:paint()
   -- Preserve the cursor anchor in a background SlackBuf window without
   -- transferring focus from the editor window that is receiving input.
@@ -348,7 +354,16 @@ function View:paint()
     and function(root)
       return parked_drafts[draft_key(conversation, root)] ~= nil
     end
-  local lines, items, highlights = render.rows(self.screen, conversation, self.workspace, self.names, has_thread_draft)
+  local lines, items, highlights = render.rows(
+    self.screen,
+    conversation,
+    self.workspace,
+    self.names,
+    has_thread_draft,
+    function(item)
+      return self:local_thread_unread(item)
+    end
+  )
   local prior_items = self.items or {}
   self.items = items
   local draft = self.draft
@@ -1058,6 +1073,9 @@ function View:event(id, kind, payload)
       if pages.accept(screen, kind, payload, self.read_append) then
         self:request(true)
         return
+      end
+      if kind == "thread" and screen.root and not screen.status and self:visible() and self.io.read_account then
+        thread_read.record(self.io.read_account(), self.conversation.id, screen.root, screen.messages)
       end
     else
       screen.status = render.plain(payload)

@@ -225,7 +225,7 @@ function M.heading_group(screen)
   return not screen.home and "Title" or nil
 end
 
-function M.rows(screen, conversation, workspace, names, has_thread_draft)
+function M.rows(screen, conversation, workspace, names, has_thread_draft, unread_fallback)
   local lines, items, highlights = {}, {}, {}
   local function add(text, group, item)
     lines[#lines + 1] = text
@@ -337,6 +337,12 @@ function M.rows(screen, conversation, workspace, names, has_thread_draft)
         local replies = indent .. "↳ " .. count .. (count == 1 and " reply" or " replies")
         local label = replies .. (draft and " (Draft)" or "")
         local unread = M.thread_unread(item)
+          or (
+            item.unread_count == nil
+            and (not item.thread_ts or item.thread_ts == item.ts)
+            and unread_fallback
+            and unread_fallback(item)
+          )
         add(label .. (unread and "  ● Unread" or ""), "DiagnosticInfo", item)
         if draft then
           color("DiagnosticWarn", #replies + 1, #label)
