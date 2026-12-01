@@ -30,7 +30,12 @@ To build the binary from source, run `go install ./cmd/slackbuf` with Go 1.26+.
   list or `:SlackBufNewDM` to look up a person and open a draft. Use
   `:SlackBufSelect!` to include existing DMs even if Slack omits their activity
   or leaves their recipient out of the workspace directory. A `●` marks
-  unread channels or DMs when Slack reports enough information.
+  unread channels or DMs when Slack reports enough information. A reply
+  count shows `● Unread` when Slack reports unread replies. Session mode
+  can also read a bounded workspace-wide snapshot using an undocumented
+  Slack method. It retains only short-lived thread metadata in memory,
+  never makes a request per thread, and hides the marker when unread
+  state is unknown.
   Confirmed DM IDs and display names are cached per account under
   `$XDG_STATE_HOME/slackbuf/dm` (default `~/.local/state/slackbuf/dm`).
   Joined channel names and IDs are cached under the same state directory in

@@ -32,13 +32,14 @@ type Client struct {
 }
 
 type Session struct {
-	token        string
-	cookie       string
-	oauth        *oauthSession
-	dmActivity   *sync.Map
-	dmCache      string
-	channelCache string
-	Workspace    Workspace
+	token         string
+	cookie        string
+	oauth         *oauthSession
+	dmActivity    *sync.Map
+	dmCache       string
+	channelCache  string
+	threadUnreads *threadUnreadState
+	Workspace     Workspace
 }
 
 type Workspace struct {
@@ -100,6 +101,7 @@ type Message struct {
 	ThreadTS    string       `json:"thread_ts,omitempty"`
 	Replies     *int         `json:"reply_count,omitempty"`
 	LatestReply string       `json:"latest_reply,omitempty"`
+	UnreadCount *int         `json:"unread_count,omitempty"`
 }
 
 type result struct {
@@ -111,6 +113,7 @@ type result struct {
 	Error     string          `json:"error"`
 	Team      Workspace       `json:"team"`
 	AuthUser  string          `json:"user_id"`
+	Threads   json.RawMessage `json:"threads"`
 	Messages  []Message       `json:"messages"`
 	Channel   json.RawMessage `json:"channel"`
 	TS        string          `json:"ts"`

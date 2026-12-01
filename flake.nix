@@ -109,7 +109,7 @@
                   export HOME="$TMPDIR/home"
                   mkdir -p "$HOME"
                   cd ${self}
-                  for suite in browser_session catalog dm headless message_pages oauth picker poll windows; do
+                  for suite in browser_session catalog dm headless message_pages oauth picker poll thread_read_state windows; do
                     nvim --headless -u NONE -n -i NONE -l "tests/$suite.lua"
                   done
                   touch "$out"

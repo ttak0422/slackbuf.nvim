@@ -114,6 +114,9 @@ func (c *Client) messagePage(ctx context.Context, s Session, path string, q url.
 	}
 	if len(out.Messages) > 0 {
 		s.observeDM(q.Get("channel"))
+		if path == "/api/conversations.history" {
+			c.enrichThreadUnreads(ctx, s, q.Get("channel"), out.Messages)
+		}
 	}
 	return MessagePage{Messages: out.Messages, Cursor: next}, nil
 }
