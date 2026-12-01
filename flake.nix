@@ -89,7 +89,12 @@
             '';
           };
           sampleInit = pkgs.writeText "slackbuf-sample.lua" ''
-            vim.opt.runtimepath = { vim.env.VIMRUNTIME, "${slackbuf}", "${goda}" }
+            vim.opt.runtimepath = {
+              vim.env.VIMRUNTIME,
+              "${pkgs.neovim-unwrapped}/lib/nvim",
+              "${slackbuf}",
+              "${goda}",
+            }
             vim.opt.packpath = { vim.env.VIMRUNTIME }
             ${builtins.readFile ./examples/sample.lua}
           '';
