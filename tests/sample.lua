@@ -1,0 +1,8 @@
+assert(vim.env.NVIM_APPNAME == "slackbuf-sample")
+assert(vim.env.SLACKBUF_AUTH_MODE == "oauth")
+assert(vim.env.XDG_STATE_HOME == vim.env.HOME .. "/test-state/slackbuf-sample")
+assert(vim.g.loaded_user_sample_init == nil)
+assert(vim.fn.exists(":SlackBuf") == 2)
+assert(vim.fn.exists(":SlackBufLogout") == 2)
+assert(vim.fn.globpath(vim.o.runtimepath, "autoload/goda.vim") ~= "")
+assert(vim.fn.executable(vim.env.SLACKBUF_TEST_BINARY) == 1)
