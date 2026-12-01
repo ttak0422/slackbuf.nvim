@@ -111,7 +111,7 @@ func (c *Client) fetchThreadUnreads(ctx context.Context, s Session) (map[threadK
 	counts := make(map[threadKey]int)
 	cursor := ""
 	for range threadUnreadMaxPages {
-		q := url.Values{"limit": {"10"}, "fetch_threads_state": {"true"}, "priority_mode": {"all"}}
+		q := url.Values{"limit": {"100"}, "fetch_threads_state": {"true"}, "priority_mode": {"all"}}
 		if cursor != "" {
 			q.Set("current_ts", cursor)
 		}

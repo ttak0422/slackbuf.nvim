@@ -17,7 +17,7 @@ func TestSessionHistoryUsesBoundedThreadSnapshot(t *testing.T) {
 		case "/api/subscriptions.thread.getView":
 			pages++
 			if r.Method != http.MethodPost || r.ParseForm() != nil ||
-				r.Form.Get("fetch_threads_state") != "true" || r.Form.Get("priority_mode") != "all" {
+				r.Form.Get("limit") != "100" || r.Form.Get("fetch_threads_state") != "true" || r.Form.Get("priority_mode") != "all" {
 				t.Error("incorrect snapshot request")
 			}
 			switch pages {
