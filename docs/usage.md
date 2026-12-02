@@ -1,50 +1,84 @@
-# Usage details
+# Using SlackBuf
+
+Run `:SlackBuf` to open the conversation list in the current window. Run it
+again to hide the view, or run it in another window to open a separate view.
+For your first connection, see the [authentication guide](authentication.md).
 
 ## Conversations
 
-- The list shows joined channels and DMs with message activity.
-  `:SlackBufSelect!` includes existing DMs even when activity or recipient
-  information is missing. The picker uses Telescope when available.
-- `:SlackBufNewDM` and `:SlackBufWorkspace` are command alternatives to
-  `N` and `W`. `q` closes the view.
-- A `●` marks an unread channel or DM when Slack provides unread state.
-  `● Unread` next to a reply count marks unread replies. When Slack doesn't
-  provide thread unread state, SlackBuf can compare the latest reply
-  timestamp with the last one viewed locally. No marker is shown when
-  unread state is unknown. Local read positions don't sync back to Slack.
-- In session mode, SlackBuf can also load a bounded workspace-wide
-  snapshot of thread metadata. This uses an undocumented Slack method,
-  caches the results briefly in memory, and does not query each thread.
-- The list opens from its local cache while SlackBuf fetches updates.
-  DM and channel caches store IDs and display names, not messages or
-  credentials. Local read timestamps are stored separately. These files
-  live under `$XDG_STATE_HOME/slackbuf` (default `~/.local/state/slackbuf`).
+The list shows joined channels and DMs with message activity. Press `Enter`
+on a conversation to read it. In the message history, press `Enter` on a
+message to open its thread, or on a link to follow it.
+
+| Action | Key or command |
+| --- | --- |
+| Find a conversation | `:SlackBufSelect` |
+| Start a DM | `N` in the list or `:SlackBufNewDM` |
+| Switch workspaces | `W` in the list or `:SlackBufWorkspace` |
+| Load older messages | `n` in the conversation history |
+| Refresh | `R` in the list or message history |
+| Go back | `-` |
+| Close the view | `q` |
+
+If an existing DM is missing, use `:SlackBufSelect!` to include DMs with
+missing activity or recipient information. The picker uses Telescope when available.
 
 ## Drafts and attachments
 
-- Unsent drafts are kept in memory when you go back and reopen a
-  conversation or thread. They do not survive a Neovim restart.
-- `:SlackBufSend` is an alternative to `:w`. When confirmation is
-  disabled, bulk saves do not send drafts.
-- On macOS, pasted attachments appear as numbered labels. Delete a label
-  to remove its attachment. Files are uploaded when you send the draft.
-- The focused conversation checks for new messages without rewriting an
-  active draft. Press `R` to refresh manually.
+Type below the divider in a conversation or thread. Run `:w` or
+`:SlackBufSend` and confirm to send. With confirmation disabled, a direct
+`:w` sends immediately and bulk saves skip the draft.
+
+On macOS, press `Ctrl-v` in Insert mode to attach a copied image or file.
+Delete its numbered label to remove it. Files upload when you send the draft.
+
+Go back and reopen the conversation or thread in the same view to resume
+your draft. Restarting Neovim clears unsent drafts. The focused conversation
+checks for new messages and preserves the text you're editing.
+
+## Unread indicators
+
+- **`●` beside a channel or DM** means Slack reports unread messages.
+- **`● Unread` beside a reply count** means the thread has unread replies.
+  When Slack omits thread read status, SlackBuf can compare the latest reply
+  with the last reply you viewed locally. This read position stays on your device.
+
+If read status is unknown, SlackBuf leaves the marker blank.
+
+<details>
+<summary>Conversation cache and thread metadata</summary>
+
+The list opens from its local cache while SlackBuf fetches updates. Channel
+and DM caches hold IDs and display names only. SlackBuf stores them alongside
+separate read timestamps in `$XDG_STATE_HOME/slackbuf`
+(default `~/.local/state/slackbuf`).
+
+In session mode, SlackBuf can fetch thread metadata in batches using an
+undocumented Slack method. It briefly caches this limited workspace snapshot
+in memory.
+
+</details>
 
 ## Configuration
 
-Set these before opening SlackBuf:
+Set these options in your Neovim configuration before opening SlackBuf.
 
-- `vim.g.slackbuf_confirm_send = false` skips the send confirmation.
-- `vim.g.slackbuf_sticky_heading = false` disables the heading that stays
-  visible as you scroll.
-- `vim.g.slackbuf_poll_interval = 0` disables automatic refresh.
-- `vim.g.slackbuf_auth_mode` selects `"session"`, `"oauth"`, or `"both"`
-  (default). See [authentication setup](authentication.md).
+| Option | Default | Effect |
+| --- | --- | --- |
+| `vim.g.slackbuf_confirm_send` | `true` | Set to `false` to skip the send prompt. |
+| `vim.g.slackbuf_sticky_heading` | `true` | Set to `false` to hide the sticky heading as you scroll. |
+| `vim.g.slackbuf_poll_interval` | `6` | Seconds between refreshes (minimum 6). Set to `0` to disable automatic refresh. |
+| `vim.g.slackbuf_auth_mode` | `"both"` | Set to `"session"` or `"oauth"` to use a single sign-in method. |
 
-Reactions appear next to the message time as `:name:`, with counts shown
-only above one. To override a reaction glyph, use its Slack name:
+Reactions appear beside the message time as `:name:`, with a count when
+more than one person reacted. To display a custom glyph, map the Slack
+reaction name in `setup`.
 
 ```lua
-require("slackbuf").setup({ reactions = { ["+1"] = "👍", team_stamp = "★" } })
+require("slackbuf").setup({
+  reactions = {
+    ["+1"] = "👍",
+    team_stamp = "★",
+  },
+})
 ```

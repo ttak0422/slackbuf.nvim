@@ -1,62 +1,63 @@
 # slackbuf.nvim
 
-**In development.** A Neovim Slack client for DMs, channels, and threads,
-with a built-in workspace picker.
+Read Slack channels and DMs, follow threads, and reply from a Neovim buffer.
+SlackBuf is in development.
 
 ![SlackBuf thread view with a reply draft](assets/slackbuf.png)
 
-## Requirements
-
-- Neovim 0.11+
-- [goda.vim](https://github.com/Shougo/goda.vim) v0.12.0
-- The SlackBuf binary
-
-## Install
-
-With Nix, add this flake's default package to your Neovim plugins. It
-uses the packaged SlackBuf binary and declares goda.vim as a dependency.
-
-Without Nix, install SlackBuf and goda.vim with your plugin manager.
-Put the SlackBuf binary on your PATH or set `vim.g.slackbuf_binary` to its path.
-To build the binary from source, run `go install ./cmd/slackbuf` with Go 1.26+.
-
 ## Try it with Nix
 
+The sample launches Neovim with its own configuration and SlackBuf state.
+
+1. Replace `YOUR_CLIENT_ID` with your approved Slack app's public Client ID.
+   See [OAuth app setup](docs/authentication.md#registering-a-slack-app-for-oauth) if you need one.
+
+   ```sh
+   SLACKBUF_OAUTH_CLIENT_ID=YOUR_CLIENT_ID nix run github:ttak0422/slackbuf.nvim#sample
+   ```
+
+2. Run `:SlackBuf` in Neovim and approve access in your browser.
+3. Return to Neovim and press `Enter` on a channel or DM to read it.
+   To reply, type below the divider and run `:w`.
+
+<details>
+<summary>Try the sample with Slack desktop on macOS</summary>
+
+If you're signed in to Slack desktop, launch the sample in session mode.
+Run `:SlackBuf` and choose a workspace. macOS may prompt for access to
+SlackBuf's Keychain entries.
+
 ```sh
-SLACKBUF_OAUTH_CLIENT_ID=YOUR_CLIENT_ID nix run github:ttak0422/slackbuf.nvim#sample
+SLACKBUF_AUTH_MODE=session nix run github:ttak0422/slackbuf.nvim#sample
 ```
 
-Use your approved Slack app's public Client ID, then run `:SlackBuf` to sign in. The sample does not load your usual
-Neovim configuration and keeps its SlackBuf state separate. From a checkout,
-use `nix run .#sample`. The sample defaults to OAuth; on macOS you can
-explicitly choose `SLACKBUF_AUTH_MODE=session` to use the existing desktop
-session flow, which can access SlackBuf's macOS Keychain entries.
+</details>
 
-## Use
+## Install in your Neovim configuration
 
-Run `:SlackBuf` to connect and open the conversation list in the current
-window. Run it again to hide the view, or in another window to open a
-separate view. See [authentication setup](docs/authentication.md) for sign-in.
+SlackBuf requires Neovim 0.11+.
 
-- **Browse:** `Enter` opens a conversation, thread, or link. `-` goes back,
-  `n` loads older conversation messages, and `R` refreshes.
-- **Find:** `:SlackBufSelect` searches conversations. In the conversation
-  list, `N` starts a DM and `W` switches workspaces.
-- **Send:** Type below the divider and use `:w`. On macOS, press `<C-v>`
-  in Insert mode to attach a copied image or file.
+- **With Nix**, add this flake's default package to your Neovim plugins.
+  It includes the `slackbuf` binary and pulls in goda.vim.
+- **With a plugin manager**, install `ttak0422/slackbuf.nvim` and
+  [goda.vim v0.12.0](https://github.com/Shougo/goda.vim). From the SlackBuf
+  checkout, build the binary with `go install ./cmd/slackbuf` (Go 1.26+).
+  Put `slackbuf` on your `PATH` or set `vim.g.slackbuf_binary` to its full path.
 
-See [usage details](docs/usage.md) for unread indicators, draft behavior,
-and configuration.
+Follow the [authentication guide](docs/authentication.md) to connect via
+OAuth or Slack desktop (macOS). See the [usage guide](docs/usage.md) for
+drafts, unread indicators, and configuration.
 
-## Develop
+## Development
 
-See [the architecture decision records](docs/adr) for design rationale.
+Run `nix develop` to set up the local Git hook. To try local changes, use
+`nix run .#sample` in the sample command above.
 
-`nix develop` sets up the local Git hook. Run `prek run --all-files` for
-lint and formatting, or `nix flake check -L` to include Go and Neovim
-tests. For a checkout with untracked files, use `nix flake check -L path:.`.
+- `prek run --all-files` checks lint and formatting.
+- `nix flake check -L` also runs Go and Neovim tests with synthetic Slack data.
+  Use `nix flake check -L path:.` to include untracked files.
 
-The tests use synthetic Slack data and do not contact a real workspace.
+See the [architecture decision records](docs/adr) for design rationale.
 
 ## License
 
