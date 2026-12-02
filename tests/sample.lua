@@ -1,0 +1,17 @@
+assert(vim.env.NVIM_APPNAME == "slackbuf-sample")
+assert(vim.env.SLACKBUF_AUTH_MODE == "oauth")
+assert(vim.env.XDG_STATE_HOME == vim.env.HOME .. "/test-state/slackbuf-sample")
+assert(vim.g.loaded_user_sample_init == nil)
+assert(vim.fn.exists(":SlackBuf") == 2)
+assert(vim.fn.exists(":SlackBufLogout") == 2)
+assert(vim.fn.globpath(vim.o.runtimepath, "autoload/goda.vim") ~= "")
+assert(vim.fn.executable(vim.env.SLACKBUF_TEST_BINARY) == 1)
+
+local path = vim.fn.tempname() .. ".md"
+assert(vim.fn.writefile({ "# Sample file" }, path) == 0)
+vim.cmd.edit(vim.fn.fnameescape(path))
+assert(vim.bo.filetype == "markdown")
+assert(vim.api.nvim_get_current_line() == "# Sample file")
+assert(vim.v.errmsg == "", vim.v.errmsg)
+assert(vim.treesitter.get_parser(0, "markdown") ~= nil)
+vim.fn.delete(path)

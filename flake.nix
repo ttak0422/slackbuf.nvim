@@ -88,13 +88,47 @@
                   "let s:bundled_binary = '${slackbuf-cli}/bin/slackbuf'"
             '';
           };
+          sampleInit = pkgs.writeText "slackbuf-sample.lua" ''
+            vim.opt.runtimepath = {
+              vim.env.VIMRUNTIME,
+              "${pkgs.neovim-unwrapped}/lib/nvim",
+              "${slackbuf}",
+              "${goda}",
+            }
+            vim.opt.packpath = { vim.env.VIMRUNTIME }
+            ${builtins.readFile ./examples/sample.lua}
+          '';
+          sample = pkgs.writeShellApplication {
+            name = "slackbuf-sample";
+            text = ''
+              state_home="''${XDG_STATE_HOME:-}"
+              if [[ "$state_home" != /* ]]; then
+                state_home="$HOME/.local/state"
+              fi
+              export XDG_STATE_HOME="$state_home/slackbuf-sample"
+              export NVIM_APPNAME=slackbuf-sample
+              export SLACKBUF_AUTH_MODE="''${SLACKBUF_AUTH_MODE:-oauth}"
+              exec ${pkgs.neovim-unwrapped}/bin/nvim -u ${sampleInit} "$@"
+            '';
+          };
         in
         {
           default = slackbuf;
-          inherit slackbuf slackbuf-cli;
+          inherit slackbuf slackbuf-cli sample;
           checks = {
             pre-commit = hooks;
             go = slackbuf-cli;
+            sample = pkgs.runCommand "slackbuf-sample-test" { } ''
+              export HOME="$TMPDIR/home"
+              export XDG_STATE_HOME="$HOME/test-state"
+              export XDG_CONFIG_HOME="$HOME/config"
+              mkdir -p "$XDG_CONFIG_HOME/slackbuf-sample"
+              echo 'vim.g.loaded_user_sample_init = true' > "$XDG_CONFIG_HOME/slackbuf-sample/init.lua"
+              unset SLACKBUF_AUTH_MODE
+              export SLACKBUF_TEST_BINARY="${slackbuf-cli}/bin/slackbuf"
+              ${sample}/bin/slackbuf-sample --headless -n -i NONE -l "${self}/tests/sample.lua"
+              touch "$out"
+            '';
             neovim =
               pkgs.runCommand "slackbuf-neovim-tests"
                 {
@@ -133,6 +167,12 @@
           "devShell"
         ]
       );
+      apps = genAttrs systems (system: {
+        sample = {
+          type = "app";
+          program = "${perSystem.${system}.sample}/bin/slackbuf-sample";
+        };
+      });
       checks = genAttrs systems (system: perSystem.${system}.checks);
       devShells = genAttrs systems (system: {
         default = perSystem.${system}.devShell;
