@@ -34,51 +34,19 @@ session flow, which can access SlackBuf's macOS Keychain entries.
 
 ## Use
 
-- `:SlackBuf` toggles SlackBuf in the current window. Run it in another
-  window to open an independent conversation or thread. Use `Enter` to open a
-  conversation, thread, or link under the cursor. Use `-` to go back and
-  `:SlackBufSelect` to search conversations (optionally with Telescope).
-  The list shows DMs with message activity. Use `N` from the conversation
-  list or `:SlackBufNewDM` to look up a person and open a draft. Use
-  `:SlackBufSelect!` to include existing DMs even if Slack omits their activity
-  or leaves their recipient out of the workspace directory. A `●` marks
-  unread channels or DMs when Slack reports enough information. A reply
-  count shows `● Unread` when Slack reports unread replies. Session mode
-  can also read a bounded workspace-wide snapshot using an undocumented
-  Slack method. It retains only short-lived thread metadata in memory,
-  never makes a request per thread, and hides the marker when unread
-  state is unknown.
-  Confirmed DM IDs and display names are cached per account under
-  `$XDG_STATE_HOME/slackbuf/dm` (default `~/.local/state/slackbuf/dm`).
-  Joined channel names and IDs are cached under the same state directory in
-  `channels`. SlackBuf shows the cached list while fetching a fresh snapshot.
-  Neither cache includes message contents, unread state, or credentials.
-- The conversation or thread heading stays at the top after its first line
-  scrolls out of view. Set `vim.g.slackbuf_sticky_heading = false` before
-  opening SlackBuf to disable it.
-- Type below the message divider and use `:w` or `:SlackBufSend` to
-  send. To opt out of the prompt, set `vim.g.slackbuf_confirm_send = false`.
-  Bulk saves do not send drafts with confirmation off.
-- On macOS, use Insert-mode `<C-v>` below the divider to attach a copied
-  image or file. Attachments appear as numbered labels in the draft. Delete
-  a label to remove its attachment. Files are only sent on write.
-- `R` refreshes the view. The focused conversation checks for new
-  messages without rewriting an active draft. Set
-  `vim.g.slackbuf_poll_interval = 0` to turn off automatic refresh.
+Run `:SlackBuf` to connect and open the conversation list in the current
+window. Run it again to hide the view, or in another window to open a
+separate view. See [authentication setup](docs/authentication.md) for sign-in.
 
-Reactions appear next to the message time as `:name:`, with counts shown
-only above one. Set a custom glyph by Slack reaction name:
+- **Browse:** `Enter` opens a conversation, thread, or link. `-` goes back,
+  `n` loads older conversation messages, and `R` refreshes.
+- **Find:** `:SlackBufSelect` searches conversations. In the conversation
+  list, `N` starts a DM and `W` switches workspaces.
+- **Send:** Type below the divider and use `:w`. On macOS, press `<C-v>`
+  in Insert mode to attach a copied image or file.
 
-```lua
-require("slackbuf").setup({ reactions = { ["+1"] = "👍", team_stamp = "★" } })
-```
-
-### Authentication
-
-Run `:SlackBuf` to connect. Choose a signed-in Slack desktop workspace on
-macOS, or use Slack’s supported OAuth flow with an approved app. Set
-`vim.g.slackbuf_auth_mode` to `"session"`, `"oauth"`, or `"both"` (default).
-See [authentication setup](docs/authentication.md).
+See [usage details](docs/usage.md) for unread indicators, draft behavior,
+and configuration.
 
 ## Develop
 
