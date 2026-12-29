@@ -1,0 +1,16 @@
+#!/usr/bin/env nix
+#! nix shell github:deterministic-machines/deslop-please/a2945f2f1b6414fd4e32accdaa9fa232b7be67a4 --command sh
+set -eu
+cd "$(dirname "$0")/.."
+
+if [ "$#" -eq 0 ]; then
+    exec deslop-please --lang go --allow .deslop-please.allow
+fi
+if [ "$#" -eq 1 ]; then
+    case "$1" in
+        --all) exec deslop-please --lang go ;;
+        -h|--help) echo "usage: $0 [--all]" ; exit 0 ;;
+    esac
+fi
+echo "usage: $0 [--all]" >&2
+exit 2

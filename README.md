@@ -57,6 +57,11 @@ Run `nix develop` to set up the local Git hook. To try local changes, use
 - `nix flake check -L` also runs Go and Neovim tests with synthetic Slack data.
   Use `nix flake check -L path:.` to include untracked files.
 
+Run `./scripts/deslop` for an optional Go check with a Nix-pinned
+[deslop-please](https://github.com/deterministic-machines/deslop-please).
+Run `./scripts/deslop --all` to include known findings in `.deslop-please.allow`.
+Remove entries as you fix them. The existing hooks cover Lua.
+
 See the [architecture decision records](docs/adr) for design rationale.
 
 ## License

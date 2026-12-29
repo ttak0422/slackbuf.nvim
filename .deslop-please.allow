@@ -1,0 +1,6 @@
+# Known deslop-please findings. Remove entries as they are resolved.
+field-leak github.com/ttak0422/slackbuf.nvim/core/Session::Workspace
+field-leak github.com/ttak0422/slackbuf.nvim/core/Session::threadUnreads
+wide-directory core/
+time-in-test github.com/ttak0422/slackbuf.nvim/core/TestOAuthRefreshIsSharedAcrossRequests
+time-in-test github.com/ttak0422/slackbuf.nvim/core/TestThreadSnapshotFailureLeavesHistoryUsableAndBacksOff
